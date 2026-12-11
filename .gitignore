@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+kaggle.json
+data/raw/*
+!data/raw/.gitkeep
+reports/*
+!reports/.gitkeep
+
+*.csv
+*.csv.zip
+*.zip
+
+# Private working notes and proposal drafts stay on this computer.
+/docs/

@@ -1,0 +1,88 @@
+{
+  "model": "recent_popularity",
+  "k": 12,
+  "sample_percent": 100,
+  "train_start_inclusive": "2025-12-18",
+  "train_end_exclusive": "2026-01-15",
+  "test_start_inclusive": "2026-01-15",
+  "test_end_exclusive": "2026-01-22",
+  "source_date_min": "2026-01-01",
+  "source_date_max": "2026-01-21",
+  "test_window_complete": true,
+  "rows_scanned": 378,
+  "training_rows": 252,
+  "test_rows": 126,
+  "evaluated_customers": 18,
+  "candidate_products": 18,
+  "recall_at_k": 0.7619047619047619,
+  "ndcg_at_k": 0.688699778538694,
+  "catalogue_coverage": 0.6666666666666666,
+  "unseen_target_fraction": 0.0,
+  "groups": {
+    "no_recent_history": {
+      "customers": 0,
+      "recall": null
+    },
+    "1_to_5_rows": {
+      "customers": 0,
+      "recall": null
+    },
+    "6_plus_rows": {
+      "customers": 18,
+      "recall": 0.7619047619047619
+    }
+  },
+  "recommendations": [
+    {
+      "article_id": "0000000000",
+      "training_purchases": 33
+    },
+    {
+      "article_id": "0000000001",
+      "training_purchases": 33
+    },
+    {
+      "article_id": "0000000002",
+      "training_purchases": 28
+    },
+    {
+      "article_id": "0000000003",
+      "training_purchases": 27
+    },
+    {
+      "article_id": "0000000005",
+      "training_purchases": 10
+    },
+    {
+      "article_id": "0000000008",
+      "training_purchases": 10
+    },
+    {
+      "article_id": "0000000011",
+      "training_purchases": 10
+    },
+    {
+      "article_id": "0000000014",
+      "training_purchases": 10
+    },
+    {
+      "article_id": "0000000017",
+      "training_purchases": 10
+    },
+    {
+      "article_id": "0000000004",
+      "training_purchases": 9
+    },
+    {
+      "article_id": "0000000006",
+      "training_purchases": 9
+    },
+    {
+      "article_id": "0000000007",
+      "training_purchases": 9
+    }
+  ],
+  "data_status": "FICTIONAL DEMO \u2014 software check only; not H&M results or research evidence.",
+  "source_filename": "fictional_transactions.csv",
+  "source_size_bytes": 11538
+}

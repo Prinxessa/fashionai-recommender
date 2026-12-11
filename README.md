@@ -1,0 +1,65 @@
+# FashionAI
+
+**A research prototype for choosing what fashion retailers recommend.** Built by Aya Mamchouqi with AI-assisted code and documentation.
+
+When a store has 12 recommendation positions, should it show familiar purchases, popular products, or new-to-customer articles? FashionAI compares these policies on historical transactions and makes the trade-offs understandable through two local interactive demos.
+
+> **Status:** exploratory offline research and UX prototypes. This is not a deployed store, a published paper, or evidence of increased sales.
+
+## Try it without a dataset
+
+Python 3.10+ and the standard library are enough. From this folder:
+
+```bash
+python3 fashionai.py --demo
+open reports/demo/report.html
+```
+
+The included [fictional baseline report](examples/fictional/report.html) previews the report layout. Its numbers come from invented transactions and are **not H&M research findings**. On systems without the macOS `open` command, open the HTML file in a browser manually.
+
+## What has been built?
+
+| Component | Purpose |
+| --- | --- |
+| `fashionai.py` | Chronological bestseller baseline and Recall@12/NDCG@12 report |
+| `compare.py`, `rolling_evaluation.py` | Category preferences, diversity policies, repeat baseline and rolling weeks |
+| `discovery_evaluation.py`, `mixture_evaluation.py` | Separate repeat from first-observed article purchases and test fixed slot mixtures |
+| `copurchase_evaluation.py`, `neighbor_budget_evaluation.py` | Learn item-to-item co-purchases and compare 0, 3, 6 or 12 neighbor positions |
+| `attribution_evaluation.py` | Count how many suggestions and matches came from neighbors versus popularity fallback |
+| `policy_lab.py` | Local retailer-facing policy interface using measured aggregate results |
+| `shopper_demo.py` | Local fictional shopper profiles with real catalogue names; generated output stays local |
+
+The current shopper preview uses **invented shopper histories** and real H&M article metadata. It is generated locally after the researcher obtains the dataset. It is not included in this public code package.
+
+## What did the pilot find?
+
+In one September 2020 development week, a validation-selected repeat/new mixture had 4.85% overall Recall@12 and 1.89% new-item Recall@12, compared with 4.94% and 1.64% for a recent-repeat baseline. In four examined weeks, using up to 12 co-purchase neighbors performed worse on new-item Recall@12 than popularity-only unseen recommendations in three weeks. These comparisons are **exploratory**: periods were repeatedly inspected, and historical purchases do not reveal what shoppers saw.
+
+Working notes, experiment logs and proposal drafts are kept locally by the researcher. The proposed research question remains open to supervisor feedback.
+
+## Reproduce with your own authorized H&M download
+
+1. Read and accept the [H&M competition rules](https://www.kaggle.com/c/h-and-m-personalized-fashion-recommendations/rules) yourself.
+2. Obtain `transactions_train.csv` and `articles.csv` from the [competition data page](https://www.kaggle.com/competitions/h-and-m-personalized-fashion-recommendations/data).
+3. Put them in `data/raw/`, then run:
+
+```bash
+python3 fashionai.py --transactions data/raw/transactions_train.csv --articles data/raw/articles.csv --cutoff 2020-09-16 --lookback 28 --test-days 7 --sample-percent 10 --output reports/hm
+python3 neighbor_budget_evaluation.py --data-dir data/raw --output reports/neighbor_budget
+python3 policy_lab.py --results reports/neighbor_budget/results.json --output reports/policy_lab.html
+python3 shopper_demo.py --data-dir data/raw --output reports/shopper_demo.html
+```
+
+Open the resulting local HTML files in `reports/`. The transaction file is large; some runs scan it in full. The researcher keeps additional experiment guides locally.
+
+Run the checks with `python3 -m unittest discover -s tests -v`.
+
+## Data, scope and research integrity
+
+The Kaggle competition permits noncommercial research use but restricts redistribution of competition data. The repository's `.gitignore` excludes raw files, generated real-data reports, CSVs, and credentials. Do not commit product-level extracts, article metadata, customer IDs, or generated shopper previews. The public example uses only fictional data.
+
+“New” means an article ID not bought earlier in the supplied history. It does not mean the shopper had never seen it; another variant can share its name. Recall measures later purchase overlap, not causal discovery, satisfaction, stock clearance, profit, or revenue. Deep learning, actual shopper testing and inventory-aware decisions are future work, not current results.
+
+The project documents AI assistance and should be reviewed and adapted by its researcher. Supervisor alignment is provisional; no supervision, publication, novelty, or endorsement is claimed. No code license has yet been selected.
+
+The raw dataset, generated real-data reports and private working notes must stay local. Review staged files before publishing future changes.
