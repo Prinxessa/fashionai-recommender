@@ -17,7 +17,7 @@ BUDGETS = (0, 3, 6, 12)
 K = 12
 
 
-def evaluate_budgets(model, truth, history, cutoff):
+def evaluate_budgets(model, truth, history, cutoff, source_label='co_purchase'):
     """Evaluate every fixed policy on exactly the same test customers."""
     stats = {budget: {'total': Counter(), 'coverage': set(), 'new_scores': [], 'overall_scores': []}
              for budget in BUDGETS}
@@ -30,7 +30,7 @@ def evaluate_budgets(model, truth, history, cutoff):
             ranked = model.recommend_with_sources(user, K, budget)
             chosen = {item for item, origin in ranked}
             record['total']['slots'] += len(ranked)
-            record['total']['neighbor_slots'] += sum(origin == 'co_purchase' for item, origin in ranked)
+            record['total']['neighbor_slots'] += sum(origin == source_label for item, origin in ranked)
             record['total']['new_hits'] += len(chosen & new_targets)
             record['total']['new_targets'] += len(new_targets)
             record['coverage'].update(chosen)

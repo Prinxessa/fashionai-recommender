@@ -26,6 +26,7 @@ The included [fictional baseline report](examples/fictional/report.html) preview
 | `discovery_evaluation.py`, `mixture_evaluation.py` | Separate repeat from first-observed article purchases and test fixed slot mixtures |
 | `copurchase_evaluation.py`, `neighbor_budget_evaluation.py` | Learn item-to-item co-purchases and compare 0, 3, 6 or 12 neighbor positions |
 | `attribution_evaluation.py` | Count how many suggestions and matches came from neighbors versus popularity fallback |
+| `content_evaluation.py` | Compare TF-IDF product-description similarity with popular unseen products under fixed 12-slot budgets; a baseline for later pretrained models |
 | `policy_lab.py` | Local retailer-facing policy interface using measured aggregate results |
 | `shopper_demo.py` | Local fictional shopper profiles with real catalogue names; generated output stays local |
 
@@ -46,6 +47,7 @@ Working notes, experiment logs and proposal drafts are kept locally by the resea
 ```bash
 python3 fashionai.py --transactions data/raw/transactions_train.csv --articles data/raw/articles.csv --cutoff 2020-09-16 --lookback 28 --test-days 7 --sample-percent 10 --output reports/hm
 python3 neighbor_budget_evaluation.py --data-dir data/raw --output reports/neighbor_budget
+python3 content_evaluation.py --data-dir data/raw --output reports/content
 python3 policy_lab.py --results reports/neighbor_budget/results.json --output reports/policy_lab.html
 python3 shopper_demo.py --data-dir data/raw --output reports/shopper_demo.html
 ```
