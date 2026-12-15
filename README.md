@@ -27,6 +27,8 @@ The included [fictional baseline report](examples/fictional/report.html) preview
 | `copurchase_evaluation.py`, `neighbor_budget_evaluation.py` | Learn item-to-item co-purchases and compare 0, 3, 6 or 12 neighbor positions |
 | `attribution_evaluation.py` | Count how many suggestions and matches came from neighbors versus popularity fallback |
 | `content_evaluation.py` | Compare TF-IDF product-description similarity with popular unseen products under fixed 12-slot budgets; a baseline for later pretrained models |
+| `fashionclip_evaluation.py` | Evaluate frozen pretrained FashionCLIP *text* features against the same content policy; no fine-tuning or images in this experiment |
+| `visual_search.py` | Local photo upload and similarity search over a small authorized image folder; frozen FashionCLIP *image* features |
 | `policy_lab.py` | Local retailer-facing policy interface using measured aggregate results |
 | `shopper_demo.py` | Local fictional shopper profiles with real catalogue names; generated output stays local |
 
@@ -56,6 +58,18 @@ Open the resulting local HTML files in `reports/`. The transaction file is large
 
 Run the checks with `python3 -m unittest discover -s tests -v`.
 
+## Local visual search prototype
+
+Use a small folder of product photos you are authorized to use. Each JPG, PNG or WebP filename stem is its unique article ID, for example `data/images/0915526001.jpg`. Product photos, uploaded queries, the image index and real-data reports remain on your computer. This is a historical/local catalogue search, not a live shop. The full H&M image archive is large; a few photos suffice to try the interface.
+
+```bash
+.venv/bin/python -m pip install pillow numpy torch transformers
+.venv/bin/python visual_search.py index --images data/images --device mps
+.venv/bin/python visual_search.py serve --images data/images --articles data/raw/articles.csv --device mps
+```
+
+Open `http://127.0.0.1:8765/` and upload a garment photo. The first command computes image embeddings once and saves them under the ignored `reports/` directory. Run it again after changing images. The second command keeps the local server running until Ctrl+C; use `--device cpu` if MPS is unavailable. With images of your own and no article CSV, omit `--articles` and the filenames will label results. Similarity does not prove a product is an exact match, in stock or suited to an outfit.
+
 ## Data, scope and research integrity
 
 The Kaggle competition permits noncommercial research use but restricts redistribution of competition data. The repository's `.gitignore` excludes raw files, generated real-data reports, CSVs, and credentials. Do not commit product-level extracts, article metadata, customer IDs, or generated shopper previews. The public example uses only fictional data.
@@ -64,4 +78,4 @@ The Kaggle competition permits noncommercial research use but restricts redistri
 
 The project documents AI assistance and should be reviewed and adapted by its researcher. Supervisor alignment is provisional; no supervision, publication, novelty, or endorsement is claimed. No code license has yet been selected.
 
-The raw dataset, generated real-data reports and private working notes must stay local. Review staged files before publishing future changes.
+The raw dataset, product images, generated real-data reports and private working notes must stay local. Review staged files before publishing future changes.

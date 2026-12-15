@@ -6,6 +6,7 @@ __pycache__/
 kaggle.json
 data/raw/*
 !data/raw/.gitkeep
+data/images/
 reports/*
 !reports/.gitkeep
 
