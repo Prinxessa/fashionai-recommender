@@ -7,6 +7,8 @@ kaggle.json
 data/raw/*
 !data/raw/.gitkeep
 data/images/
+data/queries/
+data/evaluation/
 reports/*
 !reports/.gitkeep
 
