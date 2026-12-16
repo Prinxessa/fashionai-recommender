@@ -30,6 +30,8 @@ The included [fictional baseline report](examples/fictional/report.html) preview
 | `fashionclip_evaluation.py` | Evaluate frozen pretrained FashionCLIP *text* features against the same content policy; no fine-tuning or images in this experiment |
 | `visual_search.py` | Local photo upload and similarity search over a small authorized image folder; frozen FashionCLIP *image* features |
 | `visual_evaluation.py` | Evaluate exact article retrieval from separately photographed, locally labelled query images; outputs private Hit@K and MRR@12 results |
+| `abo_pilot.py` | Prepare a small, separate cross-view fashion-product retrieval pilot from official Amazon Berkeley Objects metadata and selected 256px images |
+| `visual_error_review.py` | Create a private local HTML page to inspect failed image matches from the ABO pilot |
 | `policy_lab.py` | Local retailer-facing policy interface using measured aggregate results |
 | `shopper_demo.py` | Local fictional shopper profiles with real catalogue names; generated output stays local |
 
@@ -78,6 +80,8 @@ For a separate visual-retrieval check, put independently taken or authorized alt
 ```
 
 This writes private Hit@1/5/12 and MRR@12 results under `reports/visual_evaluation/`. The script rejects byte-identical catalogue/query photos. Report the number and provenance of genuine query photos: running the search on its indexed images only proves that it can retrieve itself. Image retrieval scores and historical purchase recall are different tasks.
+
+If you lack alternate images of the same H&M item, `abo_pilot.py` can create a separate pilot from [Amazon Berkeley Objects](https://amazon-berkeley-objects.s3.amazonaws.com/index.html) listings and selected small images. Read the dataset license and attribution terms first. The pilot uses two catalogue views per item, so it measures cross-view exact-item retrieval, **not** shopper-photo retrieval or H&M purchase outcomes. Dataset metadata, images, labels and results stay local under ignored `data/abo/` and `reports/`.
 
 ## Data, scope and research integrity
 

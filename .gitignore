@@ -9,6 +9,7 @@ data/raw/*
 data/images/
 data/queries/
 data/evaluation/
+data/abo/
 reports/*
 !reports/.gitkeep
 
