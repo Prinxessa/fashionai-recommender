@@ -1,10 +1,19 @@
 # FashionAI
 
-**A research prototype for choosing what fashion retailers recommend.** Built by Aya Mamchouqi with AI-assisted code and documentation.
+**An exploratory research prototype for fashion product discovery and recommendation decisions.** Built by Aya Mamchouqi with AI-assisted code and documentation.
 
-When a store has 12 recommendation positions, should it show familiar purchases, popular products, or new-to-customer articles? FashionAI compares these policies on historical transactions and makes the trade-offs understandable through two local interactive demos.
+FashionAI asks how product images, descriptions and historical purchases might help people find relevant items while helping retailers understand recommendation trade-offs. It currently has two separate experimental tracks: recommendation-policy comparisons on historical H&M transactions, and exact-product image retrieval on a small Amazon Berkeley Objects (ABO) catalogue. A policy interface and local shopper/search demos make the methods inspectable. These tracks are not yet one integrated recommender.
 
 > **Status:** exploratory offline research and UX prototypes. This is not a deployed store, a published paper, or evidence of increased sales.
+
+## Research at a glance
+
+| Track | What is measured | Current evidence and limits |
+| --- | --- | --- |
+| Retail recommendation policies | Later-purchase overlap for fixed recommendation slots | In one development week, a repeat/new mixture reached 4.85% overall Recall@12 and 1.89% new-item Recall@12, versus 4.94% and 1.64% for recent repeats. Historical purchases do not establish what shoppers saw or whether sales improved. |
+| Visual product discovery | Whether an alternate catalogue view retrieves the same item | In a 200-item ABO gallery, padding improved Hit@1 from 72% to 78% on 50 new alternate-view queries. Three gallery items were dressers and one query was a dresser; these figures describe that mixed pilot, not the later shoe-only demo or consumer photos. |
+
+The open research direction spans **business analytics** (retailer objectives and evaluation), **software engineering** (reproducible, inspectable prototypes) and **deep learning** (image and text representations). Next questions include category coverage, when a search should say “no match,” evaluation on realistic shopper photos, and testing whether retailer decisions improve. These are proposed directions, not completed findings or claims of novelty.
 
 ## Try it without a dataset
 
@@ -16,6 +25,25 @@ open reports/demo/report.html
 ```
 
 The included [fictional baseline report](examples/fictional/report.html) previews the report layout. Its numbers come from invented transactions and are **not H&M research findings**. On systems without the macOS `open` command, open the HTML file in a browser manually.
+
+## Run the checks and visual demo
+
+On macOS or Linux, start from a fresh checkout with Python 3.13. The package versions in `requirements-visual.txt` match a tested Apple Silicon environment; installation on other platforms may require a compatible PyTorch wheel. The first visual run downloads FashionCLIP model weights, so allow time and network access.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-visual.txt
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+For the visual demo, put a few JPG, PNG or WebP product photos you are allowed to use in `data/images/`. Give each file a unique product ID as its filename, such as `data/images/shoe001.jpg`. Then:
+
+```bash
+.venv/bin/python visual_search.py index --images data/images --device cpu
+.venv/bin/python visual_search.py serve --images data/images --device cpu
+```
+
+Open `http://127.0.0.1:8765/`, upload an image and inspect the nearest catalogue results. The server continues until Ctrl+C. On an Apple Silicon Mac with MPS available, use `--device mps` in **both** commands instead. Your photos and index stay local and are ignored by Git; the commands do not fetch a product dataset. The visual search is exploratory and does not verify that a returned item is the exact product.
 
 ## What has been built?
 
@@ -68,13 +96,9 @@ Run the checks with `python3 -m unittest discover -s tests -v`.
 
 Use a small folder of product photos you are authorized to use. Each JPG, PNG or WebP filename stem is its unique article ID, for example `data/images/0915526001.jpg`. Product photos, uploaded queries, the image index and real-data reports remain on your computer. This is a historical/local catalogue search, not a live shop. The full H&M image archive is large; a few photos suffice to try the interface.
 
-```bash
-.venv/bin/python -m pip install pillow numpy torch transformers
-.venv/bin/python visual_search.py index --images data/images --device mps
-.venv/bin/python visual_search.py serve --images data/images --articles data/raw/articles.csv --device mps
-```
+To display optional H&M article names, add `--articles data/raw/articles.csv` to the serve command after obtaining that file under the competition rules. For aspect-preserving image preprocessing, pass `--preprocess square-pad` to both index and serve and use a separate `--cache` path.
 
-Open `http://127.0.0.1:8765/` and upload a garment photo. For an outfit photo, drag a box around the item you want to find; clear the selection to search the full photo. The first command computes image embeddings once and saves them under the ignored `reports/` directory. Run it again after changing images. The second command keeps the local server running until Ctrl+C; use `--device cpu` if MPS is unavailable. With images of your own and no article CSV, omit `--articles` and the filenames will label results. Similarity does not prove a product is an exact match, in stock or suited to an outfit.
+For an outfit photo, drag a box around the item you want to find; clear the selection to search the full photo. The index command computes image embeddings once and saves them under the ignored `reports/` directory. Run it again after changing images. With no article CSV, filenames label results. Similarity does not prove a product is an exact match, in stock or suited to an outfit.
 
 For a separate visual-retrieval check, put independently taken or authorized alternate photos in `data/queries/` and create an ignored `data/evaluation/visual_pairs.csv` with `query_file,article_id` columns. Each article ID must be present in the indexed gallery. Then run:
 
@@ -117,6 +141,10 @@ The Kaggle competition permits noncommercial research use but restricts redistri
 
 “New” means an article ID not bought earlier in the supplied history. It does not mean the shopper had never seen it; another variant can share its name. Recall measures later purchase overlap, not causal discovery, satisfaction, stock clearance, profit, or revenue. Deep learning, actual shopper testing and inventory-aware decisions are future work, not current results.
 
-The project documents AI assistance and should be reviewed and adapted by its researcher. Supervisor alignment is provisional; no supervision, publication, novelty, or endorsement is claimed. No code license has yet been selected.
+The project documents AI assistance and should be reviewed and adapted by its researcher. Supervisor alignment is provisional; no supervision, publication, novelty, or endorsement is claimed.
+
+## License
+
+Copyright 2026 Aya Mamchouqi. The original code and documentation in this repository are licensed under the [Apache License, Version 2.0](LICENSE). The H&M and ABO datasets, product images, and pretrained FashionCLIP model are third-party materials governed by their own terms; this repository's license does not grant rights to them.
 
 The raw dataset, product images, generated real-data reports and private working notes must stay local. Review staged files before publishing future changes.
