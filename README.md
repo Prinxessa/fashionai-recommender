@@ -30,8 +30,11 @@ The included [fictional baseline report](examples/fictional/report.html) preview
 | `fashionclip_evaluation.py` | Evaluate frozen pretrained FashionCLIP *text* features against the same content policy; no fine-tuning or images in this experiment |
 | `visual_search.py` | Local photo upload and similarity search over a small authorized image folder; frozen FashionCLIP *image* features |
 | `visual_evaluation.py` | Evaluate exact article retrieval from separately photographed, locally labelled query images; outputs private Hit@K and MRR@12 results |
-| `abo_pilot.py` | Prepare a small, separate cross-view fashion-product retrieval pilot from official Amazon Berkeley Objects metadata and selected 256px images |
+| `abo_pilot.py` | Prepare a small, separate cross-view product retrieval pilot from official Amazon Berkeley Objects metadata and selected 256px images |
+| `abo_footwear_gallery.py` | Build a shoe-only demo gallery from an existing pilot without downloading or copying images |
+| `visual_reliability.py` | Inspect labelled match and no-match search scores before considering a rejection rule |
 | `visual_error_review.py` | Create a private local HTML page to inspect failed image matches from the ABO pilot |
+| `visual_padding_evaluation.py`, `abo_holdout.py` | Compare a fixed aspect-preserving image policy with the frozen image baseline, then validate on new alternate-view queries |
 | `policy_lab.py` | Local retailer-facing policy interface using measured aggregate results |
 | `shopper_demo.py` | Local fictional shopper profiles with real catalogue names; generated output stays local |
 
@@ -71,7 +74,7 @@ Use a small folder of product photos you are authorized to use. Each JPG, PNG or
 .venv/bin/python visual_search.py serve --images data/images --articles data/raw/articles.csv --device mps
 ```
 
-Open `http://127.0.0.1:8765/` and upload a garment photo. The first command computes image embeddings once and saves them under the ignored `reports/` directory. Run it again after changing images. The second command keeps the local server running until Ctrl+C; use `--device cpu` if MPS is unavailable. With images of your own and no article CSV, omit `--articles` and the filenames will label results. Similarity does not prove a product is an exact match, in stock or suited to an outfit.
+Open `http://127.0.0.1:8765/` and upload a garment photo. For an outfit photo, drag a box around the item you want to find; clear the selection to search the full photo. The first command computes image embeddings once and saves them under the ignored `reports/` directory. Run it again after changing images. The second command keeps the local server running until Ctrl+C; use `--device cpu` if MPS is unavailable. With images of your own and no article CSV, omit `--articles` and the filenames will label results. Similarity does not prove a product is an exact match, in stock or suited to an outfit.
 
 For a separate visual-retrieval check, put independently taken or authorized alternate photos in `data/queries/` and create an ignored `data/evaluation/visual_pairs.csv` with `query_file,article_id` columns. Each article ID must be present in the indexed gallery. Then run:
 
@@ -82,6 +85,22 @@ For a separate visual-retrieval check, put independently taken or authorized alt
 This writes private Hit@1/5/12 and MRR@12 results under `reports/visual_evaluation/`. The script rejects byte-identical catalogue/query photos. Report the number and provenance of genuine query photos: running the search on its indexed images only proves that it can retrieve itself. Image retrieval scores and historical purchase recall are different tasks.
 
 If you lack alternate images of the same H&M item, `abo_pilot.py` can create a separate pilot from [Amazon Berkeley Objects](https://amazon-berkeley-objects.s3.amazonaws.com/index.html) listings and selected small images. Read the dataset license and attribution terms first. The pilot uses two catalogue views per item, so it measures cross-view exact-item retrieval, **not** shopper-photo retrieval or H&M purchase outcomes. Dataset metadata, images, labels and results stay local under ignored `data/abo/` and `reports/`.
+
+An aspect-preserving image option uses white padding to keep tall or wide products in view before FashionCLIP encoding. In a 200-item ABO development gallery with 50 inspected alternate-view queries, Hit@1 was 62% for the original full-photo encoding and 68% with padding. On 50 new alternate-view queries against that same gallery, the scores were 72% and 78%, respectively. These small tests show an improvement for this specific cross-view sample, **not** a guarantee for consumer photos, other brands or larger catalogues. Reproduce with `visual_padding_evaluation.py`; `abo_holdout.py` prepares the new queries locally.
+
+**Sample correction:** A substring check accidentally admitted three `DRESSER` items into this 200-item gallery; the other 197 are shoes. Each 50-query set included one dresser. The reported scores describe that historical, mixed gallery and must not be presented as general fashion performance. The type check now uses exact product types. For a shoe-only demo using the already downloaded photos, run:
+
+```bash
+.venv/bin/python abo_footwear_gallery.py
+.venv/bin/python visual_search.py index --images data/abo/footwear_gallery --cache reports/abo/footwear_padded.npz --preprocess square-pad --device mps
+.venv/bin/python visual_search.py serve --images data/abo/footwear_gallery --cache reports/abo/footwear_padded.npz --preprocess square-pad --device mps --port 8767
+```
+
+This filtered gallery is a *different* 197-item search space; the 62% and 78% results above cannot be reused as scores for it. It contains no clothing images. To measure it, select shoe-only labelled queries and rerun the evaluation with this gallery and a separate report. It still ranks the nearest available images, so an unrelated upload may produce poor matches; visually inspect results rather than treating them as verified products.
+
+The next reliability experiment is `visual_reliability.py`. Supply independently photographed, labelled positive queries and a separate folder of no-match queries with no exact product in the indexed gallery. It reports the top similarity score for each photo and the ranges for each group, **without selecting a threshold**. Use the same `--images`, `--cache`, and `--preprocess` values as the demo, plus `--positive-queries`, `--positive-labels`, and `--negative-queries`. Keep its output in the ignored `reports/` folder. A confidence rule needs a larger, representative development set and a separate holdout; a cosine score is not a probability.
+
+Open `http://127.0.0.1:8767/` after the commands above. You can keep your older demo on port 8766 for historical comparison; it still has the three dressers. Keep separate indexes for the two galleries.
 
 ## Data, scope and research integrity
 

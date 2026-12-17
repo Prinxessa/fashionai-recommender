@@ -1,15 +1,108 @@
 import tempfile
 import unittest
 import json
+import io
 import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-from visual_search import catalogue, manifest, rank, save_index, load_index, make_server
+from visual_search import catalogue, manifest, rank, save_index, load_index, make_server, crop_image
 
 
 class VisualSearchTests(unittest.TestCase):
+    def test_selected_region_and_invalid_boxes(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest('Pillow is required to crop a photo')
+        image = Image.new('RGB', (100, 100), 'red')
+        image.paste('blue', (50, 0, 100, 100))
+        cropped = crop_image(image, '[0.5, 0, 1, 1]')
+        self.assertEqual(cropped.size, (50, 100))
+        self.assertEqual(cropped.getpixel((25, 50)), (0, 0, 255))
+        for box in ('[0,0,0,1]', '[0,0,1,1.1]', '[0,0,0.01,1]',
+                    '[0,0,1,"x"]', '[0,0,1,NaN]', '{}'):
+            with self.subTest(box=box), self.assertRaisesRegex(ValueError, 'valid area'):
+                crop_image(image, box)
+
+    def test_selected_region_changes_search_result(self):
+        try:
+            import numpy as np
+            from PIL import Image
+        except ImportError:
+            self.skipTest('Pillow and NumPy are required for the search test')
+
+        class Encoder:
+            def open_image(self, source):
+                with Image.open(source) as image:
+                    return image.convert('RGB')
+
+            def encode(self, items):
+                return np.asarray([[1., 0.] if image.getpixel(
+                    (image.width // 2, image.height // 2))[0] > 200 else [0., 1.]
+                    for image in items], dtype='float32')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gallery = root / 'gallery'
+            gallery.mkdir()
+            Image.new('RGB', (100, 100), 'red').save(gallery / 'red.jpg')
+            Image.new('RGB', (100, 100), 'blue').save(gallery / 'blue.jpg')
+            upload = Image.new('RGB', (100, 100), 'red')
+            upload.paste('blue', (60, 0, 100, 100))
+            buffer = io.BytesIO()
+            upload.save(buffer, format='PNG')
+            images = catalogue(gallery)
+            cache = root / 'index.npz'
+            save_index(images, Encoder(), cache, 2)
+            server = make_server(images, cache, {}, 'cpu', 0, Encoder())
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                base = f'http://127.0.0.1:{server.server_port}/search'
+                def search(box=None):
+                    headers = {'Content-Type': 'image/png'}
+                    if box is not None:
+                        headers['X-Crop-Box'] = box
+                    request = urllib.request.Request(base, data=buffer.getvalue(),
+                                                     headers=headers, method='POST')
+                    with urllib.request.urlopen(request, timeout=5) as response:
+                        return json.load(response)
+
+                self.assertEqual(search()['results'][0]['id'], 'red')
+                cropped = search('[0.7,0,1,1]')
+                self.assertEqual(cropped['mode'], 'selected')
+                self.assertEqual(cropped['results'][0]['id'], 'blue')
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    search('[0.9,0,0.9,1]')
+                self.assertEqual(caught.exception.code, 400)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+    def test_padded_index_cannot_be_used_as_full_photo_index(self):
+        import numpy as np
+        from PIL import Image
+
+        class Encoder:
+            def open_image(self, path):
+                return Image.open(path).convert('RGB')
+
+            def encode(self, items):
+                return np.asarray([[1., 0.] for _ in items], dtype='float32')
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            Image.new('RGB', (60, 120), 'blue').save(root / 'item.jpg')
+            images = catalogue(root)
+            cache = root / 'square.npz'
+            save_index(images, Encoder(), cache, 1, 'square-pad')
+            self.assertEqual(load_index(images, cache, 'square-pad')[0], ['item'])
+            with self.assertRaisesRegex(ValueError, 'index is invalid'):
+                load_index(images, cache)
+
     def test_catalogue_rejects_duplicate_ids_and_ignores_non_images(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

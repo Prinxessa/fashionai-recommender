@@ -8,6 +8,7 @@ import csv
 import hashlib
 import io
 import json
+import math
 import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -47,6 +48,23 @@ def manifest(images):
         stat = path.stat()
         records.append((ident, str(path.resolve()), stat.st_size, stat.st_mtime_ns))
     return hashlib.sha256(json.dumps(records).encode()).hexdigest()
+
+
+def pad_square(image):
+    """Keep the complete image visible on a 224px white square."""
+    from PIL import Image, ImageOps
+    fitted = ImageOps.contain(image, (224, 224), method=Image.Resampling.LANCZOS)
+    canvas = Image.new('RGB', (224, 224), (255, 255, 255))
+    canvas.paste(fitted, ((224 - fitted.width) // 2, (224 - fitted.height) // 2))
+    return canvas
+
+
+def prepare_image(image, preprocess):
+    if preprocess == 'square-pad':
+        return pad_square(image)
+    if preprocess == 'full':
+        return image
+    raise ValueError(f'Unknown image preprocessing: {preprocess}')
 
 
 def names_from_csv(path):
@@ -112,15 +130,17 @@ class ImageEncoder:
             raise ValueError('Upload a valid JPG, PNG or WebP image.') from exc
 
 
-def save_index(images, encoder, cache, batch_size):
+def save_index(images, encoder, cache, batch_size, preprocess='full'):
     import numpy as np
     ids = sorted(images)
     vectors = []
     for offset in range(0, len(ids), batch_size):
-        batch = [encoder.open_image(images[ident]) for ident in ids[offset:offset + batch_size]]
+        batch = [prepare_image(encoder.open_image(images[ident]), preprocess)
+                 for ident in ids[offset:offset + batch_size]]
         vectors.append(encoder.encode(batch))
         print(f'Indexed {min(offset + batch_size, len(ids)):,}/{len(ids):,} images', flush=True)
-    meta = {'model': CHECKPOINT, 'manifest': manifest(images), 'count': len(ids)}
+    meta = {'model': CHECKPOINT, 'manifest': manifest(images), 'count': len(ids),
+            'preprocess': preprocess}
     cache.parent.mkdir(parents=True, exist_ok=True)
     temporary = cache.with_name(cache.name + '.tmp')
     with temporary.open('wb') as stream:
@@ -130,13 +150,14 @@ def save_index(images, encoder, cache, batch_size):
     return meta
 
 
-def load_index(images, cache):
+def load_index(images, cache, preprocess='full'):
     import numpy as np
     with np.load(cache, allow_pickle=False) as stored:
         ids = stored['ids'].tolist()
         vectors = stored['vectors'].astype('float32')
         meta = json.loads(stored['metadata'].item())
     if (meta.get('model') != CHECKPOINT or meta.get('manifest') != manifest(images)
+            or meta.get('preprocess', 'full') != preprocess
             or ids != sorted(images) or vectors.ndim != 2
             or vectors.shape[0] != len(ids) or not np.isfinite(vectors).all()):
         raise ValueError('Image folder changed or index is invalid; run index again.')
@@ -154,6 +175,25 @@ def rank(ids, vectors, query, limit=12):
             key=lambda i: (-float(scores[i]), ids[i]))[:limit]]
 
 
+def crop_image(image, coordinates):
+    """Crop a selected normalized rectangle; reject tiny or invalid selections."""
+    try:
+        box = json.loads(coordinates)
+        if (not isinstance(box, list) or len(box) != 4
+                or any(isinstance(value, bool) or not isinstance(value, (int, float))
+                       or not math.isfinite(value) for value in box)):
+            raise ValueError
+        left, top, right, bottom = box
+        if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1
+                and right - left >= 0.05 and bottom - top >= 0.05):
+            raise ValueError
+    except (ValueError, TypeError):
+        raise ValueError('Select a valid area at least 5% of the photo width and height.') from None
+    bounds = (int(left * image.width), int(top * image.height),
+              math.ceil(right * image.width), math.ceil(bottom * image.height))
+    return image.crop(bounds)
+
+
 PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FashionAI · Visual search</title><style>
 :root{font:17px system-ui;color:#203b32;background:#f5f3ed}*{box-sizing:border-box}body{margin:0}
@@ -162,26 +202,47 @@ p{line-height:1.6}.intro{max-width:800px}.notice{background:#f8e8bc;padding:18px
 form{background:white;padding:24px;border:1px solid #d6dfd8;border-radius:20px;display:grid;gap:15px}
 input{font:inherit;max-width:100%}button{font:inherit;border:0;border-radius:10px;background:#204f3d;color:white;padding:13px 22px;cursor:pointer;justify-self:start}
 button:disabled{opacity:.6;cursor:wait}button:focus-visible,input:focus-visible{outline:3px solid #308468;outline-offset:3px}
-.preview{max-width:220px;max-height:220px;object-fit:contain}.cards{padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px}
+#preview{max-width:100%;max-height:360px;width:auto;height:auto;touch-action:none;cursor:crosshair;background:#eee}
+#clear{background:#667c70}.hint{margin:0;color:#50665c}.cards{padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px}
 .card{background:white;border:1px solid #d8dfd8;border-radius:18px;overflow:hidden}.card img{width:100%;height:225px;object-fit:contain;background:#ecebe5}
 .card div{padding:14px}.card strong{display:block;overflow-wrap:anywhere}.card small{color:#50665c}footer{font-size:.85rem;margin-top:32px}
 </style><main><small>FASHIONAI / LOCAL VISUAL SEARCH PROTOTYPE</small><h1>Find the look.</h1>
-<p class="intro">Upload a garment photo to find visually similar pictures in this local catalogue.</p>
-<div class="notice">Research prototype. Results show image similarity, not outfit compatibility, current stock, purchase likelihood or a verified exact match. The uploaded image is processed on this computer.</div>
-<form id="search"><label for="photo">Choose a garment photo (JPG, PNG or WebP; up to 8 MB)</label><input id="photo" type="file" accept="image/jpeg,image/png,image/webp" required>
-<img id="preview" class="preview" alt="Selected photo preview" hidden><button id="button">Find similar items</button></form>
-<h2>Visual matches</h2><p id="status" role="status" aria-live="polite">Choose an image to begin.</p><ol id="results" class="cards"></ol>
+<p class="intro">Upload a product photo to search pictures in this local catalogue.</p>
+<div class="notice">Research prototype. This search always ranks the closest available images, even if the catalogue has no suitable match. Results do not verify an exact product, stock or outfit compatibility. The uploaded image is processed on this computer.</div>
+<form id="search"><label for="photo">Choose a product photo (JPG, PNG or WebP; up to 8 MB)</label><input id="photo" type="file" accept="image/jpeg,image/png,image/webp" required>
+<p class="hint">For an outfit photo, drag a box around the item you want to find. Leave it unselected to search the whole photo.</p>
+<canvas id="preview" role="img" aria-label="Selected photo; drag to select an item" hidden></canvas>
+<button id="clear" type="button" hidden>Clear selection</button><button id="button">Find similar items</button></form>
+<h2>Closest catalogue images</h2><p id="status" role="status" aria-live="polite">Choose an image to begin.</p><ol id="results" class="cards"></ol>
 <footer>Images are loaded from your local catalogue. Article names, when present, come from your local CSV. No images or customer histories are included in the public Git repository.</footer>
 <script>
-const photo=document.getElementById('photo'), preview=document.getElementById('preview');let previewUrl;
-photo.addEventListener('change',()=>{if(previewUrl) URL.revokeObjectURL(previewUrl);const file=photo.files[0];
- preview.hidden=!file;if(file){previewUrl=URL.createObjectURL(file);preview.src=previewUrl;}});
+const photo=document.getElementById('photo'),preview=document.getElementById('preview'),ctx=preview.getContext('2d');
+const clear=document.getElementById('clear');let previewUrl,source,selection,start;
+function redraw(){if(!source)return;ctx.drawImage(source,0,0,preview.width,preview.height);
+ if(selection){const [x1,y1,x2,y2]=selection;ctx.strokeStyle='#d94545';ctx.lineWidth=Math.max(3,preview.width/180);
+ ctx.strokeRect(x1*preview.width,y1*preview.height,(x2-x1)*preview.width,(y2-y1)*preview.height);}}
+function position(event){const rect=preview.getBoundingClientRect();return [Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width)),
+ Math.max(0,Math.min(1,(event.clientY-rect.top)/rect.height))];}
+photo.addEventListener('change',()=>{if(previewUrl) URL.revokeObjectURL(previewUrl);source=null;selection=null;start=null;
+ clear.hidden=true;preview.hidden=true;const file=photo.files[0];if(!file)return;
+ previewUrl=URL.createObjectURL(file);const image=new Image();image.onload=()=>{if(photo.files[0]!==file)return;
+ source=image;preview.width=image.naturalWidth;preview.height=image.naturalHeight;preview.hidden=false;redraw();};image.src=previewUrl;});
+preview.addEventListener('pointerdown',event=>{if(!source)return;start=position(event);preview.setPointerCapture(event.pointerId);});
+preview.addEventListener('pointermove',event=>{if(!start)return;const end=position(event);
+ selection=[Math.min(start[0],end[0]),Math.min(start[1],end[1]),Math.max(start[0],end[0]),Math.max(start[1],end[1])];redraw();});
+preview.addEventListener('pointerup',event=>{if(!start)return;const end=position(event);
+ selection=[Math.min(start[0],end[0]),Math.min(start[1],end[1]),Math.max(start[0],end[0]),Math.max(start[1],end[1])];
+ start=null;if(selection[2]-selection[0]<.05||selection[3]-selection[1]<.05)selection=null;
+ clear.hidden=!selection;redraw();});
+clear.addEventListener('click',()=>{selection=null;clear.hidden=true;redraw();});
 document.getElementById('search').addEventListener('submit',async event=>{event.preventDefault();const file=photo.files[0];if(!file)return;
  const status=document.getElementById('status'),button=document.getElementById('button'),list=document.getElementById('results');
  list.replaceChildren();button.disabled=true;status.textContent='Searching the local catalogue…';
- try{const response=await fetch('/search',{method:'POST',headers:{'Content-Type':file.type||'application/octet-stream'},body:file});
+ try{const headers={'Content-Type':file.type||'application/octet-stream'};
+ if(selection)headers['X-Crop-Box']=JSON.stringify(selection);
+ const response=await fetch('/search',{method:'POST',headers,body:file});
  const payload=await response.json();if(!response.ok)throw Error(payload.error||'Search failed');
- status.textContent=payload.results.length+' visually similar articles found.';
+ status.textContent=payload.results.length+' nearest images in this catalogue, ranked using '+(payload.mode==='selected'?'the selected area.':'the whole photo.')+' Check each result visually.';
  for(const item of payload.results){const li=document.createElement('li');li.className='card';
  const img=document.createElement('img');img.src='/image/'+encodeURIComponent(item.id);img.alt='Catalogue photo of '+item.name;
  const details=document.createElement('div'),name=document.createElement('strong'),id=document.createElement('small');
@@ -190,8 +251,8 @@ document.getElementById('search').addEventListener('submit',async event=>{event.
 </script></main></html>'''
 
 
-def make_server(images, cache, names, device, port, encoder=None):
-    ids, vectors = load_index(images, cache)
+def make_server(images, cache, names, device, port, encoder=None, preprocess='full'):
+    ids, vectors = load_index(images, cache, preprocess)
     encoder = encoder or ImageEncoder(device)
     class Handler(BaseHTTPRequestHandler):
         def send_bytes(self, status, payload, content_type):
@@ -231,8 +292,12 @@ def make_server(images, cache, names, device, port, encoder=None):
                 if self.headers.get('Content-Type', '').split(';')[0] not in IMAGE_TYPES.values():
                     raise ValueError('Upload a JPG, PNG or WebP image.')
                 image = encoder.open_image(io.BytesIO(self.rfile.read(size)))
-                matches = rank(ids, vectors, encoder.encode([image])[0])
-                self.send_json(200, {'results': [{'id': ident, 'name': names.get(ident) or ident}
+                selected = self.headers.get('X-Crop-Box')
+                if selected is not None:
+                    image = crop_image(image, selected)
+                matches = rank(ids, vectors, encoder.encode([prepare_image(image, preprocess)])[0])
+                self.send_json(200, {'mode': 'selected' if selected is not None else 'full',
+                                     'results': [{'id': ident, 'name': names.get(ident) or ident}
                                                  for ident, _ in matches]})
             except (ValueError, OSError) as exc:
                 self.send_json(400, {'error': str(exc)})
@@ -240,9 +305,9 @@ def make_server(images, cache, names, device, port, encoder=None):
     return ThreadingHTTPServer(('127.0.0.1', port), Handler)
 
 
-def serve(images, cache, names, device, port):
-    server = make_server(images, cache, names, device, port)
-    print(f'Visual search: http://127.0.0.1:{server.server_port}/', flush=True)
+def serve(images, cache, names, device, port, preprocess='full'):
+    server = make_server(images, cache, names, device, port, preprocess=preprocess)
+    print(f'Visual search ({preprocess}): http://127.0.0.1:{server.server_port}/', flush=True)
     print('Press Ctrl+C in the terminal to stop.', flush=True)
     try:
         server.serve_forever()
@@ -261,16 +326,18 @@ def main():
     parser.add_argument('--device', choices=('mps', 'cpu'), default='cpu')
     parser.add_argument('--batch-size', type=int, default=16)
     parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--preprocess', choices=('full', 'square-pad'), default='full')
     args = parser.parse_args()
     if args.batch_size < 1 or not 1 <= args.port <= 65535:
         parser.error('batch-size must be positive and port must be 1–65535')
     try:
         images = catalogue(args.images)
         if args.step == 'index':
-            save_index(images, ImageEncoder(args.device), args.cache, args.batch_size)
+            save_index(images, ImageEncoder(args.device), args.cache, args.batch_size, args.preprocess)
             print('Index saved:', args.cache.resolve())
         else:
-            serve(images, args.cache, names_from_csv(args.articles), args.device, args.port)
+            serve(images, args.cache, names_from_csv(args.articles), args.device, args.port,
+                  args.preprocess)
     except (ValueError, OSError, RuntimeError, ImportError) as exc:
         parser.exit(2, f'FashionAI visual search: {exc}\n')
 

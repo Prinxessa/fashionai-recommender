@@ -20,9 +20,10 @@ from urllib.request import urlopen
 
 
 IMAGE_BASE = 'https://amazon-berkeley-objects.s3.amazonaws.com/images/small/'
-FASHION_WORDS = ('shirt', 'blouse', 'dress', 'jacket', 'coat', 'sweater',
-                 'skirt', 'jeans', 'trousers', 'pants', 'cardigan', 'hoodie',
-                 'leggings', 'vest', 'shorts', 'sneakers', 'shoes', 'boots')
+FASHION_TYPES = frozenset({'SHIRT', 'BLOUSE', 'DRESS', 'JACKET', 'COAT',
+                           'SWEATER', 'SKIRT', 'JEANS', 'TROUSERS', 'PANTS',
+                           'CARDIGAN', 'HOODIE', 'LEGGINGS', 'VEST', 'SHORTS',
+                           'SNEAKERS', 'SHOES', 'BOOTS'})
 ITEM_ID = re.compile(r'^[A-Za-z0-9_-]{1,80}$')
 
 
@@ -54,8 +55,10 @@ def candidates(archive_path, paths):
                 for line in stream:
                     item = json.loads(line)
                     ident = item.get('item_id', '')
-                    types = ' '.join(str(part.get('value', '')) for part in item.get('product_type', []))
-                    if not ITEM_ID.fullmatch(ident) or not any(word in types.lower() for word in FASHION_WORDS):
+                    product_types = [str(part.get('value', '')).strip().upper()
+                                     for part in item.get('product_type', [])]
+                    types = ' '.join(product_types)
+                    if not isinstance(ident, str) or not ITEM_ID.fullmatch(ident) or not FASHION_TYPES.intersection(product_types):
                         continue
                     primary = item.get('main_image_id')
                     alternate = next((image_id for image_id in item.get('other_image_id', [])
