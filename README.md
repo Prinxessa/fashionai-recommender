@@ -32,7 +32,7 @@ The included [fictional baseline report](examples/fictional/report.html) preview
 | `visual_evaluation.py` | Evaluate exact article retrieval from separately photographed, locally labelled query images; outputs private Hit@K and MRR@12 results |
 | `abo_pilot.py` | Prepare a small, separate cross-view product retrieval pilot from official Amazon Berkeley Objects metadata and selected 256px images |
 | `abo_footwear_gallery.py` | Build a shoe-only demo gallery from an existing pilot without downloading or copying images |
-| `visual_reliability.py` | Inspect labelled match and no-match search scores before considering a rejection rule |
+| `visual_reliability.py`, `abo_no_match.py` | Inspect labelled match and no-match search scores before considering a rejection rule |
 | `visual_error_review.py` | Create a private local HTML page to inspect failed image matches from the ABO pilot |
 | `visual_padding_evaluation.py`, `abo_holdout.py` | Compare a fixed aspect-preserving image policy with the frozen image baseline, then validate on new alternate-view queries |
 | `policy_lab.py` | Local retailer-facing policy interface using measured aggregate results |
@@ -99,6 +99,15 @@ An aspect-preserving image option uses white padding to keep tall or wide produc
 This filtered gallery is a *different* 197-item search space; the 62% and 78% results above cannot be reused as scores for it. It contains no clothing images. To measure it, select shoe-only labelled queries and rerun the evaluation with this gallery and a separate report. It still ranks the nearest available images, so an unrelated upload may produce poor matches; visually inspect results rather than treating them as verified products.
 
 The next reliability experiment is `visual_reliability.py`. Supply independently photographed, labelled positive queries and a separate folder of no-match queries with no exact product in the indexed gallery. It reports the top similarity score for each photo and the ranges for each group, **without selecting a threshold**. Use the same `--images`, `--cache`, and `--preprocess` values as the demo, plus `--positive-queries`, `--positive-labels`, and `--negative-queries`. Keep its output in the ignored `reports/` folder. A confidence rule needs a larger, representative development set and a separate holdout; a cosine score is not a probability.
+
+To make a small *shoe versus other shoe* no-match diagnostic from the same ABO metadata, `abo_no_match.py` selects 30 product IDs outside the existing 197-item gallery and downloads only their small primary photos. It also filters the old holdout labels to the 49 shoe matches. The source archives must already be under `data/abo/source/`. This is a catalogue-photo diagnostic, not a validation on shopper photos. Run locally:
+
+```bash
+.venv/bin/python abo_no_match.py --count 30
+.venv/bin/python visual_reliability.py --images data/abo/footwear_gallery --cache reports/abo/footwear_padded.npz --preprocess square-pad --positive-queries data/abo/pilot/queries_holdout --positive-labels data/abo/no_match/positive_pairs.csv --negative-queries data/abo/no_match/negative_queries --output reports/abo/no_match_scores.json --device mps
+```
+
+The score ranges may overlap: if they do, a single cutoff can reject valid matches or accept unrelated shoes. These holdout positive photos have already been used to evaluate the padded encoding, so treat this as exploratory analysis. Gather separate labelled development and final test sets before tuning or claiming a reliable no-match threshold.
 
 Open `http://127.0.0.1:8767/` after the commands above. You can keep your older demo on port 8766 for historical comparison; it still has the three dressers. Keep separate indexes for the two galleries.
 
