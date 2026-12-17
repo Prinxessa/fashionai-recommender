@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from abo_pilot import candidates, choose, image_paths, materialize
+from abo_footwear_gallery import prepare as prepare_footwear_gallery
 from visual_evaluation import read_pairs
 from visual_search import catalogue
 
@@ -58,6 +59,12 @@ class ABOPilotTests(unittest.TestCase):
                     'other_image_id': [f'other{i}']}) for i in range(12)]
             lines.append(json.dumps({'item_id': 'CHAIR123', 'product_type': [{'value': 'CHAIR'}],
                                      'main_image_id': 'main0', 'other_image_id': ['other0']}))
+            for ident, product_type in [('DRAWER123', 'DRESSER'),
+                                        ('CONDIMENT123', 'SALAD_DRESSING'),
+                                        ('BANDAGE123', 'WOUND_DRESSING')]:
+                lines.append(json.dumps({'item_id': ident,
+                    'product_type': [{'value': product_type}], 'main_image_id': 'main0',
+                    'other_image_id': ['other0']}))
             contents = gzip.compress(('\n'.join(lines) + '\n').encode())
             with tarfile.open(listings, 'w') as archive:
                 info = tarfile.TarInfo('listings/metadata/listings_0.json.gz')
@@ -89,6 +96,24 @@ class ABOPilotTests(unittest.TestCase):
             self.assertEqual(len(pairs), 2)
             with self.assertRaisesRegex(ValueError, 'already has a completed pilot'):
                 materialize(selection, query_ids, output, fake_fetch)
+
+    def test_footwear_gallery_excludes_dresser_without_copying_photos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pilot = root / 'pilot'
+            gallery = pilot / 'gallery'
+            gallery.mkdir(parents=True)
+            (gallery / 'SHOE1.jpg').write_bytes(b'shoe')
+            (gallery / 'DRAWER1.jpg').write_bytes(b'drawer')
+            (pilot / 'plan.json').write_text(json.dumps({'selection': [
+                ['SHOE1', 'aa/1.jpg', 'aa/2.jpg', 'SHOES'],
+                ['DRAWER1', 'aa/3.jpg', 'aa/4.jpg', 'DRESSER']]}))
+            output = root / 'footwear'
+            self.assertEqual(prepare_footwear_gallery(pilot, output), (1, 1))
+            self.assertEqual(set(catalogue(output)), {'SHOE1'})
+            self.assertTrue((output / 'SHOE1.jpg').is_symlink())
+            with self.assertRaisesRegex(ValueError, 'must be empty'):
+                prepare_footwear_gallery(pilot, output)
 
 
 if __name__ == '__main__':
