@@ -112,7 +112,9 @@ class ABOPilotTests(unittest.TestCase):
             self.assertEqual(prepare_footwear_gallery(pilot, output), (1, 1))
             self.assertEqual(set(catalogue(output)), {'SHOE1'})
             self.assertTrue((output / 'SHOE1.jpg').is_symlink())
-            with self.assertRaisesRegex(ValueError, 'must be empty'):
+            self.assertEqual(prepare_footwear_gallery(pilot, output), (1, 1))
+            (output / 'unexpected.jpg').write_bytes(b'unexpected')
+            with self.assertRaisesRegex(ValueError, 'unexpected files'):
                 prepare_footwear_gallery(pilot, output)
 
 
