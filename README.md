@@ -122,6 +122,14 @@ An aspect-preserving image option uses white padding to keep tall or wide produc
 
 This filtered gallery is a *different* 197-item search space; the 62% and 78% results above cannot be reused as scores for it. It contains no clothing images. To measure it, select shoe-only labelled queries and rerun the evaluation with this gallery and a separate report. It still ranks the nearest available images, so an unrelated upload may produce poor matches; visually inspect results rather than treating them as verified products.
 
+If you prepared the local ABO holdout and no-match sample below, the 49 known shoe matches have labels in `data/abo/no_match/positive_pairs.csv`. Evaluate the **same padded index and query preprocessing** used by the shoe-only demo:
+
+```bash
+.venv/bin/python visual_evaluation.py --images data/abo/footwear_gallery --queries data/abo/pilot/queries_holdout --labels data/abo/no_match/positive_pairs.csv --cache reports/abo/footwear_padded.npz --preprocess square-pad --output reports/abo/footwear_known_matches.json --device mps
+```
+
+This gives a descriptive score for the 197-shoe catalogue; it is not comparable to the earlier 200-item score as a controlled model improvement. These holdout photos have already been inspected during development, so use new, separately labelled photos for a final unbiased evaluation. The query and gallery must use the same `--preprocess` setting as the saved index.
+
 The next reliability experiment is `visual_reliability.py`. Supply independently photographed, labelled positive queries and a separate folder of no-match queries with no exact product in the indexed gallery. It reports the top similarity score for each photo and the ranges for each group, **without selecting a threshold**. Use the same `--images`, `--cache`, and `--preprocess` values as the demo, plus `--positive-queries`, `--positive-labels`, and `--negative-queries`. Keep its output in the ignored `reports/` folder. A confidence rule needs a larger, representative development set and a separate holdout; a cosine score is not a probability.
 
 To make a small *shoe versus other shoe* no-match diagnostic from the same ABO metadata, `abo_no_match.py` selects 30 product IDs outside the existing 197-item gallery and downloads only their small primary photos. It also filters the old holdout labels to the 49 shoe matches. The source archives must already be under `data/abo/source/`. This is a catalogue-photo diagnostic, not a validation on shopper photos. Run locally:
