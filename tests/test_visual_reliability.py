@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from visual_reliability import assess, negative_photos
+from visual_reliability import assess, negative_photos, score_auc
 
 
 class ReliabilityTests(unittest.TestCase):
@@ -26,7 +26,14 @@ class ReliabilityTests(unittest.TestCase):
         self.assertEqual(report['negative_count'], 1)
         self.assertFalse(report['overlapping_score_ranges'])
         self.assertGreater(report['negatives'][0]['top_score'], report['positives'][0]['top_score'])
+        self.assertEqual(report['correct_top1_count'], 1)
+        self.assertEqual(report['top_score_auc_for_correct_top1'], 0.0)
         self.assertNotIn('threshold', report)
+
+    def test_auc_handles_ties_and_missing_class(self):
+        self.assertEqual(score_auc([0.8, 0.5], [0.8, 0.3]), 0.625)
+        self.assertIsNone(score_auc([], [0.8]))
+        self.assertIsNone(score_auc([0.8], []))
 
     def test_negative_cannot_be_an_existing_product_or_positive(self):
         with tempfile.TemporaryDirectory() as tmp:

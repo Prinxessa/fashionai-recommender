@@ -26,6 +26,15 @@ def negative_photos(folder, images, positive_pairs=()):
     return paths
 
 
+def score_auc(correct_scores, incorrect_scores):
+    """Tie-aware diagnostic AUC for whether the top result is the right item."""
+    if not correct_scores or not incorrect_scores:
+        return None
+    wins = sum(1 if good > bad else 0.5 if good == bad else 0
+               for good in correct_scores for bad in incorrect_scores)
+    return wins / (len(correct_scores) * len(incorrect_scores))
+
+
 def assess(ids, vectors, positive_pairs, negatives, encoder, preprocess, batch_size=16):
     paths = [path for _, path, _ in positive_pairs] + negatives
     scored = []
@@ -47,13 +56,20 @@ def assess(ids, vectors, positive_pairs, negatives, encoder, preprocess, batch_s
     negative_rows = scored[len(positive_pairs):]
     positive_scores = [row['top_score'] for row in positives]
     negative_scores = [row['top_score'] for row in negative_rows]
+    correct_scores = [row['top_score'] for row in positives if row['rank'] == 1]
+    incorrect_scores = ([row['top_score'] for row in positives if row['rank'] != 1]
+                        + negative_scores)
     return {'positive_count': len(positives), 'negative_count': len(negative_rows),
+            'correct_top1_count': len(correct_scores),
+            'top_score_auc_for_correct_top1': score_auc(correct_scores, incorrect_scores),
             'positive_score_range': [min(positive_scores), max(positive_scores)],
             'negative_score_range': [min(negative_scores), max(negative_scores)],
             'overlapping_score_ranges': (min(positive_scores) <= max(negative_scores)
                                          and min(negative_scores) <= max(positive_scores)),
             'positives': positives, 'negatives': negative_rows,
-            'note': 'Top similarity is not a calibrated probability. No acceptance threshold is selected here.'}
+            'note': ('AUC separates correct top-one results from wrong top-one results '
+                     'and absent products on this sample. Top similarity is not a '
+                     'calibrated probability. No acceptance threshold is selected here.')}
 
 
 def main():
@@ -81,6 +97,8 @@ def main():
         print('Positive top-score range:', result['positive_score_range'])
         print('No-match top-score range:', result['negative_score_range'])
         print('Score ranges overlap:', result['overlapping_score_ranges'])
+        print('Correct top-one matches:', result['correct_top1_count'], '/', result['positive_count'])
+        print('Top-score AUC for correct top-one:', result['top_score_auc_for_correct_top1'])
         print('Private diagnostics:', args.output.resolve())
     except (OSError, ValueError, RuntimeError, ImportError, KeyError) as exc:
         parser.exit(2, f'FashionAI reliability evaluation: {exc}\n')
