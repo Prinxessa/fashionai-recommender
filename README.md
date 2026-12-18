@@ -141,7 +141,7 @@ To make a small *shoe versus other shoe* no-match diagnostic from the same ABO m
 .venv/bin/python visual_reliability.py --images data/abo/footwear_gallery --cache reports/abo/footwear_padded.npz --preprocess square-pad --positive-queries data/abo/pilot/queries_holdout --positive-labels data/abo/no_match/positive_pairs.csv --negative-queries data/abo/no_match/negative_queries --output reports/abo/no_match_scores.json --device mps
 ```
 
-The score ranges may overlap: if they do, a single cutoff can reject valid matches or accept unrelated shoes. These holdout positive photos have already been used to evaluate the padded encoding, so treat this as exploratory analysis. Gather separate labelled development and final test sets before tuning or claiming a reliable no-match threshold.
+The score ranges may overlap: if they do, a single cutoff can reject valid matches or accept unrelated shoes. The report also counts correct first results and gives a descriptive AUC for whether the top similarity score separates correct first results from wrong first results and absent products; AUC is not a shopper-facing confidence value. These holdout positive photos have already been used to evaluate the padded encoding, so treat this as exploratory analysis. Gather separate labelled development and final test sets before tuning or claiming a reliable no-match threshold.
 
 ### Fresh shoe test
 
@@ -153,7 +153,7 @@ After choosing the padded 197-shoe setup, prepare a separate test from products 
 .venv/bin/python visual_reliability.py --images data/abo/footwear_gallery --cache reports/abo/footwear_padded.npz --preprocess square-pad --positive-queries data/abo/fresh_test/positive_queries --positive-labels data/abo/fresh_test/positive_pairs.csv --negative-queries data/abo/fresh_test/negative_queries --output reports/abo/fresh_shoe_reliability.json --device mps
 ```
 
-Report the number of labelled matches, gallery size and Hit@K from the first evaluation. The second command only diagnoses whether known-match and absent-item similarity scores overlap; it does not turn scores into probabilities or select a no-match cutoff. Keep `data/abo/` and `reports/abo/` private. If an older run already used some of these product IDs as queries, record that limitation and prepare another test rather than calling this one untouched.
+Report the number of labelled matches, gallery size and Hit@K from the first evaluation. The second command reports score overlap and a descriptive AUC for correct first results versus incorrect first results and absent products; it does not turn scores into probabilities or select a no-match cutoff. Keep `data/abo/` and `reports/abo/` private. If an older run already used some of these product IDs as queries, record that limitation and prepare another test rather than calling this one untouched.
 
 Open `http://127.0.0.1:8767/` after the commands above. You can keep your older demo on port 8766 for historical comparison; it still has the three dressers. Keep separate indexes for the two galleries.
 
