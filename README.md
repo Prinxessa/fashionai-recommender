@@ -155,6 +155,8 @@ After choosing the padded 197-shoe setup, prepare a separate test from products 
 
 Report the number of labelled matches, gallery size and Hit@K from the first evaluation. The second command reports score overlap and a descriptive AUC for correct first results versus incorrect first results and absent products; it does not turn scores into probabilities or select a no-match cutoff. Keep `data/abo/` and `reports/abo/` private. If an older run already used some of these product IDs as queries, record that limitation and prepare another test rather than calling this one untouched.
 
+After generating the two private reports, run `.venv/bin/python visual_experiment_summary.py` to create an aggregate-only Markdown summary in the ignored `reports/abo/` directory. It checks the query ranks and gallery counts agree between reports. Review the summary yourself before sharing any figures.
+
 Open `http://127.0.0.1:8767/` after the commands above. You can keep your older demo on port 8766 for historical comparison; it still has the three dressers. Keep separate indexes for the two galleries.
 
 ## Data, scope and research integrity
