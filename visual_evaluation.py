@@ -10,7 +10,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from visual_search import IMAGE_TYPES, ImageEncoder, catalogue, load_index, rank
+from visual_search import IMAGE_TYPES, ImageEncoder, catalogue, load_index, prepare_image, rank
 
 
 def digest(path):
@@ -70,12 +70,13 @@ def summarize(rows, gallery_count):
     }
 
 
-def evaluate(images, cache, pairs, encoder, batch_size=16):
-    ids, vectors = load_index(images, cache)
+def evaluate(images, cache, pairs, encoder, batch_size=16, preprocess='full'):
+    ids, vectors = load_index(images, cache, preprocess)
     rows = []
     for offset in range(0, len(pairs), batch_size):
         batch = pairs[offset:offset + batch_size]
-        features = encoder.encode([encoder.open_image(path) for _, path, _ in batch])
+        features = encoder.encode([prepare_image(encoder.open_image(path), preprocess)
+                                   for _, path, _ in batch])
         for (filename, _, expected), vector in zip(batch, features, strict=True):
             matches = [ident for ident, _ in rank(ids, vectors, vector, min(12, len(ids)))]
             rows.append({'query_file': filename, 'article_id': expected,
@@ -83,6 +84,7 @@ def evaluate(images, cache, pairs, encoder, batch_size=16):
                          'top_article_ids': matches})
     return {'model': 'patrickjohncyh/fashion-clip (frozen image encoder)',
             'task': 'Exact article retrieval from separate labelled query photos',
+            'preprocess': preprocess,
             'metrics': summarize(rows, len(ids)), 'queries': rows}
 
 
@@ -94,6 +96,7 @@ def main():
     parser.add_argument('--cache', type=Path, default=Path('reports/visual_search/embeddings.npz'))
     parser.add_argument('--output', type=Path, default=Path('reports/visual_evaluation/results.json'))
     parser.add_argument('--device', choices=('mps', 'cpu'), default='cpu')
+    parser.add_argument('--preprocess', choices=('full', 'square-pad'), default='full')
     parser.add_argument('--batch-size', type=int, default=16)
     args = parser.parse_args()
     if args.batch_size < 1:
@@ -102,8 +105,9 @@ def main():
         images = catalogue(args.images)
         pairs = read_pairs(args.labels, args.queries, images)
         # Check the existing index before loading model weights.
-        load_index(images, args.cache)
-        result = evaluate(images, args.cache, pairs, ImageEncoder(args.device), args.batch_size)
+        load_index(images, args.cache, args.preprocess)
+        result = evaluate(images, args.cache, pairs, ImageEncoder(args.device),
+                          args.batch_size, args.preprocess)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
         metrics = result['metrics']

@@ -62,6 +62,44 @@ class EvaluationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'absent from the catalogue'):
                 read_pairs(labels, queries, catalogue(gallery))
 
+    def test_square_padding_is_applied_to_queries_and_matches_the_index(self):
+        try:
+            import numpy as np
+            from PIL import Image
+        except ImportError:
+            self.skipTest('NumPy and Pillow are required for padded image evaluation')
+
+        class Encoder:
+            def open_image(self, path):
+                with Image.open(path) as image:
+                    return image.convert('RGB')
+
+            def encode(self, items):
+                if any(item.size != (224, 224) for item in items):
+                    raise ValueError('Query and catalogue need the same square padding.')
+                return np.asarray([[1., 0.] if item.getpixel((112, 112))[0] > 100
+                                   else [0., 1.] for item in items], dtype='float32')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gallery, queries = root / 'gallery', root / 'queries'
+            gallery.mkdir()
+            queries.mkdir()
+            Image.new('RGB', (30, 60), (255, 0, 0)).save(gallery / 'red.png')
+            Image.new('RGB', (60, 30), (0, 0, 255)).save(gallery / 'blue.png')
+            Image.new('RGB', (25, 50), (255, 0, 0)).save(queries / 'red_other_view.png')
+            labels = root / 'labels.csv'
+            labels.write_text('query_file,article_id\nred_other_view.png,red\n')
+            images = catalogue(gallery)
+            cache = root / 'padded.npz'
+            save_index(images, Encoder(), cache, 2, preprocess='square-pad')
+            pairs = read_pairs(labels, queries, images)
+            result = evaluate(images, cache, pairs, Encoder(), preprocess='square-pad')
+            self.assertEqual(result['preprocess'], 'square-pad')
+            self.assertEqual(result['metrics']['hit_at_1'], 1)
+            with self.assertRaisesRegex(ValueError, 'index is invalid'):
+                evaluate(images, cache, pairs, Encoder(), preprocess='full')
+
 
 if __name__ == '__main__':
     unittest.main()
