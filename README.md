@@ -11,7 +11,7 @@ FashionAI asks how product images, descriptions and historical purchases might h
 | Track | What is measured | Current evidence and limits |
 | --- | --- | --- |
 | Retail recommendation policies | Later-purchase overlap for fixed recommendation slots | In one development week, a repeat/new mixture reached 4.85% overall Recall@12 and 1.89% new-item Recall@12, versus 4.94% and 1.64% for recent repeats. Historical purchases do not establish what shoppers saw or whether sales improved. |
-| Visual product discovery | Whether an alternate catalogue view retrieves the same item | In a 200-item ABO gallery, padding improved Hit@1 from 72% to 78% on 50 new alternate-view queries. Three gallery items were dressers and one query was a dresser; these figures describe that mixed pilot, not the later shoe-only demo or consumer photos. |
+| Visual product discovery | Whether an alternate catalogue view retrieves the same item | In a 200-item ABO gallery, padding improved Hit@1 from 72% to 78% on 50 alternate-view queries. Three gallery items were dressers and one query was a dresser. The corrected 197-shoe gallery later reached 79.6% Hit@1 on 49 already inspected shoe queries. These are distinct test conditions, not a controlled improvement or consumer-photo evidence. |
 
 The open research direction spans **business analytics** (retailer objectives and evaluation), **software engineering** (reproducible, inspectable prototypes) and **deep learning** (image and text representations). Next questions include category coverage, when a search should say “no match,” evaluation on realistic shopper photos, and testing whether retailer decisions improve. These are proposed directions, not completed findings or claims of novelty.
 
@@ -130,6 +130,8 @@ If you prepared the local ABO holdout and no-match sample below, the 49 known sh
 
 This gives a descriptive score for the 197-shoe catalogue; it is not comparable to the earlier 200-item score as a controlled model improvement. These holdout photos have already been inspected during development, so use new, separately labelled photos for a final unbiased evaluation. The query and gallery must use the same `--preprocess` setting as the saved index.
 
+On that inspected set, the shoe-only run returned the correct product first for 39 of 49 queries (Hit@1 79.6%), within five for 46 of 49 (Hit@5 93.9%), and within twelve for 47 of 49 (Hit@12 95.9%). This describes exact-product retrieval among the available 197 catalogue shoes, not match reliability for arbitrary uploads.
+
 The next reliability experiment is `visual_reliability.py`. Supply independently photographed, labelled positive queries and a separate folder of no-match queries with no exact product in the indexed gallery. It reports the top similarity score for each photo and the ranges for each group, **without selecting a threshold**. Use the same `--images`, `--cache`, and `--preprocess` values as the demo, plus `--positive-queries`, `--positive-labels`, and `--negative-queries`. Keep its output in the ignored `reports/` folder. A confidence rule needs a larger, representative development set and a separate holdout; a cosine score is not a probability.
 
 To make a small *shoe versus other shoe* no-match diagnostic from the same ABO metadata, `abo_no_match.py` selects 30 product IDs outside the existing 197-item gallery and downloads only their small primary photos. It also filters the old holdout labels to the 49 shoe matches. The source archives must already be under `data/abo/source/`. This is a catalogue-photo diagnostic, not a validation on shopper photos. Run locally:
@@ -140,6 +142,18 @@ To make a small *shoe versus other shoe* no-match diagnostic from the same ABO m
 ```
 
 The score ranges may overlap: if they do, a single cutoff can reject valid matches or accept unrelated shoes. These holdout positive photos have already been used to evaluate the padded encoding, so treat this as exploratory analysis. Gather separate labelled development and final test sets before tuning or claiming a reliable no-match threshold.
+
+### Fresh shoe test
+
+After choosing the padded 197-shoe setup, prepare a separate test from products not used as queries in either earlier ABO pilot or holdout. `abo_fresh_test.py` selects up to 40 other gallery shoes with independent alternate views and 30 absent shoe products distinct from the earlier no-match sample. It uses the existing ABO metadata and downloads only their small photos. Keep the test uninspected until the evaluation settings are fixed; it is still catalogue-view retrieval, not a shopper-photo test. Do not tune padding, scores, or a rejection threshold using these results and then report the same test as independent.
+
+```bash
+.venv/bin/python abo_fresh_test.py --positive-count 40 --negative-count 30
+.venv/bin/python visual_evaluation.py --images data/abo/footwear_gallery --queries data/abo/fresh_test/positive_queries --labels data/abo/fresh_test/positive_pairs.csv --cache reports/abo/footwear_padded.npz --preprocess square-pad --output reports/abo/fresh_shoe_retrieval.json --device mps
+.venv/bin/python visual_reliability.py --images data/abo/footwear_gallery --cache reports/abo/footwear_padded.npz --preprocess square-pad --positive-queries data/abo/fresh_test/positive_queries --positive-labels data/abo/fresh_test/positive_pairs.csv --negative-queries data/abo/fresh_test/negative_queries --output reports/abo/fresh_shoe_reliability.json --device mps
+```
+
+Report the number of labelled matches, gallery size and Hit@K from the first evaluation. The second command only diagnoses whether known-match and absent-item similarity scores overlap; it does not turn scores into probabilities or select a no-match cutoff. Keep `data/abo/` and `reports/abo/` private. If an older run already used some of these product IDs as queries, record that limitation and prepare another test rather than calling this one untouched.
 
 Open `http://127.0.0.1:8767/` after the commands above. You can keep your older demo on port 8766 for historical comparison; it still has the three dressers. Keep separate indexes for the two galleries.
 
