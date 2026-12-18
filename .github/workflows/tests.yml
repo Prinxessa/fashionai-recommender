@@ -1,0 +1,22 @@
+name: Python tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      # The unit tests use synthetic examples; model weights and private data
+      # are neither downloaded nor required on CI.
+      - run: python -m pip install numpy==2.5.5 pillow==13.0.0
+      - run: python -m unittest discover -s tests -v
