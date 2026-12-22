@@ -43,10 +43,19 @@ def render(retrieval, reliability):
     margin_auc = reliability.get('top_two_margin_auc_for_correct_top1')
     if margin_auc is not None and not 0 <= margin_auc <= 1:
         raise ValueError('Margin AUC must be between zero and one.')
-    margin_text = ('not measured (rerun reliability evaluation)' if
-                   'top_two_margin_auc_for_correct_top1' not in reliability else
-                   'undefined (one outcome class missing)' if margin_auc is None else
-                   f'{margin_auc:.3f}')
+    def auc_text_for(key):
+        if key not in reliability:
+            return 'not measured (rerun reliability evaluation)'
+        value = reliability[key]
+        if value is None:
+            return 'undefined (one outcome class missing)'
+        if not 0 <= value <= 1:
+            raise ValueError(f'{key} must be between zero and one.')
+        return f'{value:.3f}'
+
+    margin_text = auc_text_for('top_two_margin_auc_for_correct_top1')
+    wrong_text = auc_text_for('top_two_margin_auc_vs_wrong_product')
+    absent_text = auc_text_for('top_two_margin_auc_vs_absent_product')
     overlap = 'yes' if reliability['overlapping_score_ranges'] else 'no'
     return ("# FashionAI shoe retrieval: aggregate local evaluation\n\n"
             "**Task:** retrieve the exact same product from another ABO catalogue view. "
@@ -62,12 +71,16 @@ def render(retrieval, reliability):
             f"| MRR@12 | {metrics['mrr_at_12']:.3f} |\n"
             f"| Absent shoe queries | {reliability['negative_count']} |\n"
             f"| Match and no-match top-score ranges overlap | {overlap} |\n"
-            f"| Top-score AUC for correct first result | {auc_text} |\n\n"
-            f"| Top-two margin AUC for correct first result | {margin_text} |\n\n"
+            f"| Top-score AUC for correct first result | {auc_text} |\n"
+            f"| Top-two margin AUC for correct first result | {margin_text} |\n"
+            f"| Margin AUC versus wrong catalogue product | {wrong_text} |\n"
+            f"| Margin AUC versus absent product | {absent_text} |\n\n"
             "**Interpretation:** AUC describes how often a correct first result has a "
             "higher score than an incorrect or absent-product result in this sample. "
             "The margin compares the first and second scores; its AUC uses the same "
-            "outcome labels. Comparing these signals on this evaluated set is "
+            "outcome labels. The separate AUCs show whether the margin distinguishes "
+            "wrong catalogue products and absent products equally well. Comparing "
+            "these signals on this evaluated set is "
             "exploratory, not an independent validation of a chosen rule. "
             "It is not a calibrated probability, and no acceptance cutoff was chosen. "
             "The query sets and gallery differ from the earlier inspected pilot, so "

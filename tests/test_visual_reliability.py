@@ -57,6 +57,8 @@ class ReliabilityTests(unittest.TestCase):
         self.assertAlmostEqual(report['positives'][1]['top_two_margin'], 0.4, places=5)
         self.assertAlmostEqual(report['negatives'][0]['top_two_margin'], 0.1, places=5)
         self.assertEqual(report['top_two_margin_auc_for_correct_top1'], 1.0)
+        self.assertEqual(report['top_two_margin_auc_vs_wrong_product'], 1.0)
+        self.assertEqual(report['top_two_margin_auc_vs_absent_product'], 1.0)
         self.assertNotIn('threshold', report)
 
     def test_negative_cannot_be_an_existing_product_or_positive(self):

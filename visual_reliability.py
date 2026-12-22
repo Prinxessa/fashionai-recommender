@@ -63,12 +63,17 @@ def assess(ids, vectors, positive_pairs, negatives, encoder, preprocess, batch_s
                         + negative_scores)
     correct_margins = [row['top_two_margin'] for row in positives
                        if row['rank'] == 1 and row['top_two_margin'] is not None]
-    incorrect_margins = [row['top_two_margin'] for row in positives + negative_rows
-                         if (row.get('rank') != 1 and row['top_two_margin'] is not None)]
+    wrong_margins = [row['top_two_margin'] for row in positives
+                     if row['rank'] != 1 and row['top_two_margin'] is not None]
+    absent_margins = [row['top_two_margin'] for row in negative_rows
+                      if row['top_two_margin'] is not None]
     return {'positive_count': len(positives), 'negative_count': len(negative_rows),
             'correct_top1_count': len(correct_scores),
             'top_score_auc_for_correct_top1': score_auc(correct_scores, incorrect_scores),
-            'top_two_margin_auc_for_correct_top1': score_auc(correct_margins, incorrect_margins),
+            'top_two_margin_auc_for_correct_top1': score_auc(correct_margins,
+                                                             wrong_margins + absent_margins),
+            'top_two_margin_auc_vs_wrong_product': score_auc(correct_margins, wrong_margins),
+            'top_two_margin_auc_vs_absent_product': score_auc(correct_margins, absent_margins),
             'positive_score_range': [min(positive_scores), max(positive_scores)],
             'negative_score_range': [min(negative_scores), max(negative_scores)],
             'overlapping_score_ranges': (min(positive_scores) <= max(negative_scores)
@@ -110,6 +115,10 @@ def main():
         print('Top-score AUC for correct top-one:', result['top_score_auc_for_correct_top1'])
         print('Top-two margin AUC for correct top-one:',
               result['top_two_margin_auc_for_correct_top1'])
+        print('Margin AUC versus wrong catalogue product:',
+              result['top_two_margin_auc_vs_wrong_product'])
+        print('Margin AUC versus absent product:',
+              result['top_two_margin_auc_vs_absent_product'])
         print('Private diagnostics:', args.output.resolve())
     except (OSError, ValueError, RuntimeError, ImportError, KeyError) as exc:
         parser.exit(2, f'FashionAI reliability evaluation: {exc}\n')
