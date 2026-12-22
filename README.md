@@ -157,6 +157,20 @@ Report the number of labelled matches, gallery size and Hit@K from the first eva
 
 After generating the two private reports, run `.venv/bin/python visual_experiment_summary.py` to create an aggregate-only Markdown summary in the ignored `reports/abo/` directory. It checks the query ranks and gallery counts agree between reports. Review the summary yourself before sharing any figures.
 
+### Selective retrieval experiment
+
+The previous 40-match/30-absent evaluation has been inspected and cannot be used to choose a cutoff and then claim an independent test. The following script deterministically selects unused catalogue shoe products and previously unused absent shoes. It prepares **separate private sets of 20 known and 20 absent queries each**; it reuses the same 197-shoe gallery and downloads only new query photos. The test set must remain uninspected until the development cutoff is fixed.
+
+```bash
+.venv/bin/python abo_selective_sets.py
+.venv/bin/python visual_reliability.py --images data/abo/footwear_gallery --cache reports/abo/footwear_padded.npz --preprocess square-pad --positive-queries data/abo/selective/development/positive_queries --positive-labels data/abo/selective/development/positive_pairs.csv --negative-queries data/abo/selective/development/negative_queries --output reports/abo/selective_development.json --device mps
+.venv/bin/python selective_retrieval_evaluation.py --development reports/abo/selective_development.json --output reports/abo/selective_policy.json --max-error-accept-rate 0.1
+.venv/bin/python visual_reliability.py --images data/abo/footwear_gallery --cache reports/abo/footwear_padded.npz --preprocess square-pad --positive-queries data/abo/selective/test/positive_queries --positive-labels data/abo/selective/test/positive_pairs.csv --negative-queries data/abo/selective/test/negative_queries --output reports/abo/selective_test.json --device mps
+.venv/bin/python selective_retrieval_evaluation.py --development reports/abo/selective_development.json --policy reports/abo/selective_policy.json --test reports/abo/selective_test.json --output reports/abo/selective_result.json
+```
+
+The offline evaluator first saves a fixed top-two gap cutoff based on development only, maximizing correct accepted matches subject to accepting at most 10% of incorrect or absent development queries. Only then should you run the test scoring and report its coverage and accepted correct, wrong, and absent counts. It can choose to reject everything if the small development set offers no safe cutoff. The scripts check that both reports used the same index and disjoint product IDs, and the saved policy is tied to the development report's SHA-256 hash. **Do not change the cutoff or rule after seeing test results and then report the same test as independent.** This is a small catalogue-view experiment, not shopper-photo validation; it does not switch on rejection in the demo. Keep all generated photos and reports private.
+
 Open `http://127.0.0.1:8767/` after the commands above. You can keep your older demo on port 8766 for historical comparison; it still has the three dressers. Keep separate indexes for the two galleries.
 
 ## Data, scope and research integrity
