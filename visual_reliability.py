@@ -45,6 +45,8 @@ def assess(ids, vectors, positive_pairs, negatives, encoder, preprocess, batch_s
             nearest = rank(ids, vectors, feature, 12)
             scored.append({'photo': path.name, 'top_id': nearest[0][0],
                            'top_score': nearest[0][1],
+                           'top_two_margin': (nearest[0][1] - nearest[1][1]
+                                              if len(nearest) > 1 else None),
                            'top_ids': [ident for ident, _ in nearest]})
     positives = []
     for (name, _, expected), row in zip(positive_pairs, scored[:len(positive_pairs)], strict=True):
@@ -59,17 +61,29 @@ def assess(ids, vectors, positive_pairs, negatives, encoder, preprocess, batch_s
     correct_scores = [row['top_score'] for row in positives if row['rank'] == 1]
     incorrect_scores = ([row['top_score'] for row in positives if row['rank'] != 1]
                         + negative_scores)
+    correct_margins = [row['top_two_margin'] for row in positives
+                       if row['rank'] == 1 and row['top_two_margin'] is not None]
+    wrong_margins = [row['top_two_margin'] for row in positives
+                     if row['rank'] != 1 and row['top_two_margin'] is not None]
+    absent_margins = [row['top_two_margin'] for row in negative_rows
+                      if row['top_two_margin'] is not None]
     return {'positive_count': len(positives), 'negative_count': len(negative_rows),
             'correct_top1_count': len(correct_scores),
             'top_score_auc_for_correct_top1': score_auc(correct_scores, incorrect_scores),
+            'top_two_margin_auc_for_correct_top1': score_auc(correct_margins,
+                                                             wrong_margins + absent_margins),
+            'top_two_margin_auc_vs_wrong_product': score_auc(correct_margins, wrong_margins),
+            'top_two_margin_auc_vs_absent_product': score_auc(correct_margins, absent_margins),
             'positive_score_range': [min(positive_scores), max(positive_scores)],
             'negative_score_range': [min(negative_scores), max(negative_scores)],
             'overlapping_score_ranges': (min(positive_scores) <= max(negative_scores)
                                          and min(negative_scores) <= max(positive_scores)),
             'positives': positives, 'negatives': negative_rows,
-            'note': ('AUC separates correct top-one results from wrong top-one results '
-                     'and absent products on this sample. Top similarity is not a '
-                     'calibrated probability. No acceptance threshold is selected here.')}
+            'note': ('AUC compares correct top-one results with wrong top-one results '
+                     'and absent products on this sample. The top-two margin is the '
+                     'difference between the first and second similarity scores. '
+                     'Neither signal is a calibrated probability or a verified '
+                     'no-match decision. No acceptance threshold is selected here.')}
 
 
 def main():
@@ -99,6 +113,12 @@ def main():
         print('Score ranges overlap:', result['overlapping_score_ranges'])
         print('Correct top-one matches:', result['correct_top1_count'], '/', result['positive_count'])
         print('Top-score AUC for correct top-one:', result['top_score_auc_for_correct_top1'])
+        print('Top-two margin AUC for correct top-one:',
+              result['top_two_margin_auc_for_correct_top1'])
+        print('Margin AUC versus wrong catalogue product:',
+              result['top_two_margin_auc_vs_wrong_product'])
+        print('Margin AUC versus absent product:',
+              result['top_two_margin_auc_vs_absent_product'])
         print('Private diagnostics:', args.output.resolve())
     except (OSError, ValueError, RuntimeError, ImportError, KeyError) as exc:
         parser.exit(2, f'FashionAI reliability evaluation: {exc}\n')
