@@ -17,6 +17,7 @@ class ExperimentSummaryTests(unittest.TestCase):
             'gallery_count': 3, 'positive_count': 2, 'negative_count': 1,
             'correct_top1_count': 1, 'overlapping_score_ranges': True,
             'top_score_auc_for_correct_top1': 0.54,
+            'top_two_margin_auc_for_correct_top1': 0.68,
             'positives': [{'photo': 'secret_a.jpg', 'expected_id': 'private-a', 'rank': 1},
                           {'photo': 'secret_b.jpg', 'expected_id': 'private-b', 'rank': 2}],
             'negatives': [{'photo': 'secret_negative.jpg', 'top_score': 0.8}],
@@ -24,6 +25,7 @@ class ExperimentSummaryTests(unittest.TestCase):
         report = render(retrieval, reliability)
         self.assertIn('50.0%', report)
         self.assertIn('0.540', report)
+        self.assertIn('0.680', report)
         self.assertNotIn('private-', report)
         self.assertNotIn('secret_', report)
         reliability['positives'][0]['rank'] = 2

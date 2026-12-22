@@ -40,6 +40,13 @@ def render(retrieval, reliability):
     if auc is not None and not 0 <= auc <= 1:
         raise ValueError('AUC must be between zero and one.')
     auc_text = 'undefined (one outcome class missing)' if auc is None else f'{auc:.3f}'
+    margin_auc = reliability.get('top_two_margin_auc_for_correct_top1')
+    if margin_auc is not None and not 0 <= margin_auc <= 1:
+        raise ValueError('Margin AUC must be between zero and one.')
+    margin_text = ('not measured (rerun reliability evaluation)' if
+                   'top_two_margin_auc_for_correct_top1' not in reliability else
+                   'undefined (one outcome class missing)' if margin_auc is None else
+                   f'{margin_auc:.3f}')
     overlap = 'yes' if reliability['overlapping_score_ranges'] else 'no'
     return ("# FashionAI shoe retrieval: aggregate local evaluation\n\n"
             "**Task:** retrieve the exact same product from another ABO catalogue view. "
@@ -56,8 +63,12 @@ def render(retrieval, reliability):
             f"| Absent shoe queries | {reliability['negative_count']} |\n"
             f"| Match and no-match top-score ranges overlap | {overlap} |\n"
             f"| Top-score AUC for correct first result | {auc_text} |\n\n"
+            f"| Top-two margin AUC for correct first result | {margin_text} |\n\n"
             "**Interpretation:** AUC describes how often a correct first result has a "
             "higher score than an incorrect or absent-product result in this sample. "
+            "The margin compares the first and second scores; its AUC uses the same "
+            "outcome labels. Comparing these signals on this evaluated set is "
+            "exploratory, not an independent validation of a chosen rule. "
             "It is not a calibrated probability, and no acceptance cutoff was chosen. "
             "The query sets and gallery differ from the earlier inspected pilot, so "
             "their percentages are not a controlled improvement comparison.\n\n"
