@@ -179,6 +179,17 @@ To try the *already fixed* policy in the local shoe demo, pass the private polic
 
 This optional experimental mode checks the policy against the exact index bytes before starting. A top-two score gap at or below the development cutoff produces a **No clear match** message and no result cards; a larger gap shows the usual ranked results. Without `--selective-policy`, the demo always shows nearest images. A rejected query does not prove the product is absent, and an accepted result is not a verified match. The small catalogue-view test does not establish reliability for shopper photos, larger catalogues, clothing categories, or a different image index. Rebuild and re-evaluate a policy on fresh labelled data before applying it to any other catalogue.
 
+### Local brand catalogue snapshot
+
+For a brand-shaped demo, create a **private** CSV with exactly these columns: `article_id,name,category,variant,season,available_qty,price,currency`. Every indexed image must have one row; `article_id` matches the filename stem. `available_qty` is a nonnegative whole number, `price` is a nonnegative amount with at most two decimal places, and `currency` is a three-letter uppercase code. [A fictional CSV example](examples/fictional/brand_catalogue.csv) uses invented names, prices, and quantities; supply your own authorized product photos named `shoe001.jpg` and `shoe002.jpg` to try it. Those example values are not a real brand's inventory.
+
+```bash
+.venv/bin/python visual_search.py index --images data/images --cache reports/brand/index.npz --device cpu
+.venv/bin/python visual_search.py serve --images data/images --cache reports/brand/index.npz --brand-catalogue data/brand/products.csv --device cpu --port 8768
+```
+
+Copy the example CSV to `data/brand/products.csv` and replace its rows with IDs for **all** images in your chosen folder. The demo ranks only rows with `available_qty` greater than zero and shows the local name, category, variant, and price. It is a static snapshot: changes to inventory require restarting the server with an updated CSV, and a displayed quantity does not confirm live stock. Do not combine this mode with `--selective-policy`: removing unavailable images changes the score gap, so the old shoe cutoff is not valid for the filtered gallery. This is the start of a retailer-facing catalogue layer, not a stock integration or sales-impact measurement.
+
 Open `http://127.0.0.1:8767/` after the commands above. You can keep your older demo on port 8766 for historical comparison; it still has the three dressers. Keep separate indexes for the two galleries.
 
 ## Data, scope and research integrity
