@@ -1,16 +1,68 @@
 import tempfile
 import unittest
 import json
+import hashlib
 import io
 import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-from visual_search import catalogue, manifest, rank, save_index, load_index, make_server, crop_image
+from visual_search import (catalogue, manifest, rank, save_index, load_index,
+                           make_server, crop_image, load_selective_policy)
 
 
 class VisualSearchTests(unittest.TestCase):
+    def test_selective_demo_abstains_on_close_scores_and_checks_index(self):
+        import numpy as np
+
+        class Encoder:
+            def open_image(self, source):
+                return source.stem if isinstance(source, Path) else source.read()
+
+            def encode(self, items):
+                return np.asarray([[1., 0.] if item in ('shoe', b'clear')
+                                   else [0., 1.] if item == 'boot' else [.7, .7]
+                                   for item in items], dtype='float32')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gallery = root / 'gallery'
+            gallery.mkdir()
+            (gallery / 'shoe.jpg').write_bytes(b'shoe')
+            (gallery / 'boot.jpg').write_bytes(b'boot')
+            images = catalogue(gallery)
+            cache = root / 'index.npz'
+            save_index(images, Encoder(), cache, 2)
+            policy = root / 'policy.json'
+            data = {'cutoff': .1, 'index_sha256': hashlib.sha256(cache.read_bytes()).hexdigest(),
+                    'development_sha256': 'a' * 64}
+            policy.write_text(json.dumps(data))
+            self.assertEqual(load_selective_policy(policy, cache, 2), .1)
+            server = make_server(images, cache, {}, 'cpu', 0, Encoder(), policy=policy)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                base = f'http://127.0.0.1:{server.server_port}'
+                with urllib.request.urlopen(base, timeout=5) as response:
+                    self.assertIn(b'Experimental selective mode', response.read())
+                for query, decision, result_count in ((b'clear', 'ranked', 2),
+                                                       (b'ambiguous', 'no_clear_match', 0)):
+                    request = urllib.request.Request(base + '/search', data=query,
+                               headers={'Content-Type': 'image/jpeg'}, method='POST')
+                    with urllib.request.urlopen(request, timeout=5) as response:
+                        result = json.load(response)
+                    self.assertEqual(result['decision'], decision)
+                    self.assertEqual(len(result['results']), result_count)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+            data['index_sha256'] = 'b' * 64
+            policy.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, 'different image index'):
+                make_server(images, cache, {}, 'cpu', 0, Encoder(), policy=policy)
+
     def test_selected_region_and_invalid_boxes(self):
         try:
             from PIL import Image
