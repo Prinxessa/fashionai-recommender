@@ -56,9 +56,10 @@ class BrandCatalogueTests(unittest.TestCase):
             gallery.mkdir()
             (gallery / 'shoe.jpg').write_bytes(b'shoe')
             (gallery / 'boot.jpg').write_bytes(b'boot')
+            (gallery / 'hat.jpg').write_bytes(b'hat')
             images = catalogue(gallery)
             cache = root / 'index.npz'
-            save_index(images, Encoder(), cache, 2)
+            save_index(images, Encoder(), cache, 3)
             products = root / 'products.csv'
             with products.open('w', newline='') as stream:
                 writer = csv.writer(stream)
@@ -67,18 +68,33 @@ class BrandCatalogueTests(unittest.TestCase):
                                  '0', '80', 'USD'])
                 writer.writerow(['boot', 'Boot', 'Footwear', 'Brown / 40', 'Autumn',
                                  '3', '90.50', 'USD'])
+                writer.writerow(['hat', 'Hat', 'Accessories', 'Black', 'Autumn',
+                                 '5', '20', 'USD'])
             server = make_server(images, cache, {}, 'cpu', 0, Encoder(),
                                  brand_catalogue=products)
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
                 base = f'http://127.0.0.1:{server.server_port}'
+                with urllib.request.urlopen(base + '/categories', timeout=5) as response:
+                    self.assertEqual(json.load(response),
+                                     {'categories': ['Accessories', 'Footwear']})
                 request = urllib.request.Request(base + '/search', data=b'query',
                            headers={'Content-Type': 'image/jpeg'}, method='POST')
                 with urllib.request.urlopen(request, timeout=5) as response:
                     result = json.load(response)
-                self.assertEqual([item['id'] for item in result['results']], ['boot'])
+                self.assertEqual([item['id'] for item in result['results']], ['boot', 'hat'])
                 self.assertEqual(result['results'][0]['price'], '90.50')
+                request = urllib.request.Request(base + '/search?category=Accessories',
+                          data=b'query', headers={'Content-Type': 'image/jpeg'}, method='POST')
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    self.assertEqual([row['id'] for row in json.load(response)['results']],
+                                     ['hat'])
+                request = urllib.request.Request(base + '/search?category=Unknown',
+                          data=b'query', headers={'Content-Type': 'image/jpeg'}, method='POST')
+                with self.assertRaises(urllib.error.HTTPError) as invalid:
+                    urllib.request.urlopen(request, timeout=5)
+                self.assertEqual(invalid.exception.code, 400)
                 with self.assertRaises(urllib.error.HTTPError) as caught:
                     urllib.request.urlopen(base + '/image/shoe', timeout=5)
                 self.assertEqual(caught.exception.code, 404)

@@ -13,7 +13,7 @@ import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from brand_catalogue import read_brand_catalogue
 
@@ -222,7 +222,7 @@ PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewp
 main{max-width:1100px;margin:auto;padding:40px 24px 80px}h1{font-size:clamp(2.7rem,7vw,5rem);line-height:1.05;margin:12px 0}
 p{line-height:1.6}.intro{max-width:800px}.notice{background:#f8e8bc;padding:18px 22px;border-radius:16px;margin:24px 0}
 form{background:white;padding:24px;border:1px solid #d6dfd8;border-radius:20px;display:grid;gap:15px}
-input{font:inherit;max-width:100%}button{font:inherit;border:0;border-radius:10px;background:#204f3d;color:white;padding:13px 22px;cursor:pointer;justify-self:start}
+input,select{font:inherit;max-width:100%}select{padding:10px}button{font:inherit;border:0;border-radius:10px;background:#204f3d;color:white;padding:13px 22px;cursor:pointer;justify-self:start}
 button:disabled{opacity:.6;cursor:wait}button:focus-visible,input:focus-visible{outline:3px solid #308468;outline-offset:3px}
 #preview{max-width:100%;max-height:360px;width:auto;height:auto;touch-action:none;cursor:crosshair;background:#eee}
 #clear{background:#667c70}.hint{margin:0;color:#50665c}.cards{padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px}
@@ -232,6 +232,7 @@ button:disabled{opacity:.6;cursor:wait}button:focus-visible,input:focus-visible{
 <p class="intro">Upload a product photo to search pictures in this local catalogue.</p>
 <div class="notice">__SEARCH_NOTICE__ Results do not verify an exact product, stock or outfit compatibility. The uploaded image is processed on this computer.</div>
 <form id="search"><label for="photo">Choose a product photo (JPG, PNG or WebP; up to 8 MB)</label><input id="photo" type="file" accept="image/jpeg,image/png,image/webp" required>
+<label id="category-label" for="category" hidden>Search within a category</label><select id="category" hidden><option value="">All available categories</option></select>
 <p class="hint">For an outfit photo, drag a box around the item you want to find. Leave it unselected to search the whole photo.</p>
 <canvas id="preview" role="img" aria-label="Selected photo; drag to select an item" hidden></canvas>
 <button id="clear" type="button" hidden>Clear selection</button><button id="button">Find similar items</button></form>
@@ -239,7 +240,11 @@ button:disabled{opacity:.6;cursor:wait}button:focus-visible,input:focus-visible{
 <footer>Images are loaded from your local catalogue. Article names, when present, come from your local CSV. No images or customer histories are included in the public Git repository.</footer>
 <script>
 const photo=document.getElementById('photo'),preview=document.getElementById('preview'),ctx=preview.getContext('2d');
-const clear=document.getElementById('clear');let previewUrl,source,selection,start;
+const clear=document.getElementById('clear'),category=document.getElementById('category');let previewUrl,source,selection,start;
+fetch('/categories').then(response=>response.ok?response.json():null).then(payload=>{
+ if(!payload)return;for(const value of payload.categories){const option=document.createElement('option');option.value=value;option.textContent=value;category.append(option);}
+ category.hidden=false;document.getElementById('category-label').hidden=false;
+}).catch(()=>{});
 function redraw(){if(!source)return;ctx.drawImage(source,0,0,preview.width,preview.height);
  if(selection){const [x1,y1,x2,y2]=selection;ctx.strokeStyle='#d94545';ctx.lineWidth=Math.max(3,preview.width/180);
  ctx.strokeRect(x1*preview.width,y1*preview.height,(x2-x1)*preview.width,(y2-y1)*preview.height);}}
@@ -262,7 +267,8 @@ document.getElementById('search').addEventListener('submit',async event=>{event.
  list.replaceChildren();button.disabled=true;status.textContent='Searching the local catalogue…';
  try{const headers={'Content-Type':file.type||'application/octet-stream'};
  if(selection)headers['X-Crop-Box']=JSON.stringify(selection);
- const response=await fetch('/search',{method:'POST',headers,body:file});
+ const target=category.value?'/search?'+new URLSearchParams({category:category.value}):'/search';
+ const response=await fetch(target,{method:'POST',headers,body:file});
  const payload=await response.json();if(!response.ok)throw Error(payload.error||'Search failed');
  if(payload.decision==='no_clear_match'){
    status.textContent='No clear match in this catalogue. Try another product photo or select a tighter area. This is an experimental rule, not a guarantee that the item is absent.';
@@ -290,6 +296,7 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
         search_ids = [ids[index] for index in active]
         search_vectors = vectors[active]
         active_ids = set(search_ids)
+        categories = sorted({products[ident]['category'] for ident in search_ids})
     else:
         search_ids, search_vectors = ids, vectors
         active_ids = set(ids)
@@ -323,6 +330,8 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
             route = urlsplit(self.path).path
             if route == '/':
                 self.send_bytes(200, page, 'text/html; charset=utf-8')
+            elif route == '/categories' and products is not None:
+                self.send_json(200, {'categories': categories})
             elif route.startswith('/image/'):
                 ident = unquote(route[len('/image/'):])
                 path = images.get(ident) if ID_PATTERN.fullmatch(ident) and ident in active_ids else None
@@ -334,9 +343,18 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
                 self.send_json(404, {'error': 'Page not found.'})
 
         def do_POST(self):
-            if urlsplit(self.path).path != '/search':
+            url = urlsplit(self.path)
+            if url.path != '/search':
                 self.send_json(404, {'error': 'Page not found.'}); return
             try:
+                chosen = ''
+                if url.query:
+                    parameters = parse_qs(url.query, keep_blank_values=True)
+                    if (products is None or set(parameters) != {'category'}
+                            or len(parameters['category']) != 1
+                            or parameters['category'][0] not in categories):
+                        raise ValueError('Choose an available catalogue category.')
+                    chosen = parameters['category'][0]
                 size = int(self.headers.get('Content-Length', '0'))
                 if not 0 < size <= MAX_UPLOAD:
                     raise ValueError('Photo must be under 8 MB.')
@@ -346,7 +364,14 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
                 selected = self.headers.get('X-Crop-Box')
                 if selected is not None:
                     image = crop_image(image, selected)
-                matches = rank(search_ids, search_vectors,
+                if chosen:
+                    filtered = [i for i, ident in enumerate(search_ids)
+                                if products[ident]['category'] == chosen]
+                    candidate_ids = [search_ids[i] for i in filtered]
+                    candidate_vectors = search_vectors[filtered]
+                else:
+                    candidate_ids, candidate_vectors = search_ids, search_vectors
+                matches = rank(candidate_ids, candidate_vectors,
                                encoder.encode([prepare_image(image, preprocess)])[0],
                                limit=12)
                 if cutoff is not None and matches[0][1] - matches[1][1] <= cutoff:
