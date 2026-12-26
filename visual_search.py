@@ -175,6 +175,26 @@ def rank(ids, vectors, query, limit=12):
             key=lambda i: (-float(scores[i]), ids[i]))[:limit]]
 
 
+def load_selective_policy(path, cache, gallery_count):
+    """Bind a locally fitted gap rule to the exact index used by the demo."""
+    if gallery_count < 2:
+        raise ValueError('Selective search requires at least two catalogue images.')
+    policy = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(policy, dict):
+        raise ValueError('Selective policy must be a JSON object.')
+    cutoff = policy.get('cutoff')
+    if (isinstance(cutoff, bool) or not isinstance(cutoff, (int, float))
+            or not math.isfinite(cutoff) or not -1 <= cutoff <= 1):
+        raise ValueError('Selective policy has an invalid cutoff.')
+    digest = hashlib.sha256(cache.read_bytes()).hexdigest()
+    if policy.get('index_sha256') != digest:
+        raise ValueError('Selective policy was fitted to a different image index.')
+    if not isinstance(policy.get('development_sha256'), str) or not re.fullmatch(
+            r'[0-9a-f]{64}', policy['development_sha256']):
+        raise ValueError('Selective policy needs a development report fingerprint.')
+    return float(cutoff)
+
+
 def crop_image(image, coordinates):
     """Crop a selected normalized rectangle; reject tiny or invalid selections."""
     try:
@@ -208,7 +228,7 @@ button:disabled{opacity:.6;cursor:wait}button:focus-visible,input:focus-visible{
 .card div{padding:14px}.card strong{display:block;overflow-wrap:anywhere}.card small{color:#50665c}footer{font-size:.85rem;margin-top:32px}
 </style><main><small>FASHIONAI / LOCAL VISUAL SEARCH PROTOTYPE</small><h1>Find the look.</h1>
 <p class="intro">Upload a product photo to search pictures in this local catalogue.</p>
-<div class="notice">Research prototype. This search always ranks the closest available images, even if the catalogue has no suitable match. Results do not verify an exact product, stock or outfit compatibility. The uploaded image is processed on this computer.</div>
+<div class="notice">__SEARCH_NOTICE__ Results do not verify an exact product, stock or outfit compatibility. The uploaded image is processed on this computer.</div>
 <form id="search"><label for="photo">Choose a product photo (JPG, PNG or WebP; up to 8 MB)</label><input id="photo" type="file" accept="image/jpeg,image/png,image/webp" required>
 <p class="hint">For an outfit photo, drag a box around the item you want to find. Leave it unselected to search the whole photo.</p>
 <canvas id="preview" role="img" aria-label="Selected photo; drag to select an item" hidden></canvas>
@@ -242,6 +262,10 @@ document.getElementById('search').addEventListener('submit',async event=>{event.
  if(selection)headers['X-Crop-Box']=JSON.stringify(selection);
  const response=await fetch('/search',{method:'POST',headers,body:file});
  const payload=await response.json();if(!response.ok)throw Error(payload.error||'Search failed');
+ if(payload.decision==='no_clear_match'){
+   status.textContent='No clear match in this catalogue. Try another product photo or select a tighter area. This is an experimental rule, not a guarantee that the item is absent.';
+   return;
+ }
  status.textContent=payload.results.length+' nearest images in this catalogue, ranked using '+(payload.mode==='selected'?'the selected area.':'the whole photo.')+' Check each result visually.';
  for(const item of payload.results){const li=document.createElement('li');li.className='card';
  const img=document.createElement('img');img.src='/image/'+encodeURIComponent(item.id);img.alt='Catalogue photo of '+item.name;
@@ -251,8 +275,16 @@ document.getElementById('search').addEventListener('submit',async event=>{event.
 </script></main></html>'''
 
 
-def make_server(images, cache, names, device, port, encoder=None, preprocess='full'):
+def make_server(images, cache, names, device, port, encoder=None, preprocess='full', policy=None):
     ids, vectors = load_index(images, cache, preprocess)
+    cutoff = load_selective_policy(policy, cache, len(ids)) if policy is not None else None
+    notice = ('Research prototype. Experimental selective mode may withhold results when '
+              'the first two similarity scores are too close. It was developed on catalogue '
+              'shoe views and has not been validated on shopper photos or other catalogues.'
+              if cutoff is not None else
+              'Research prototype. This search always ranks the closest available images, '
+              'even if the catalogue has no suitable match.')
+    page = PAGE.replace('__SEARCH_NOTICE__', notice).encode()
     encoder = encoder or ImageEncoder(device)
     class Handler(BaseHTTPRequestHandler):
         def send_bytes(self, status, payload, content_type):
@@ -271,7 +303,7 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
         def do_GET(self):
             route = urlsplit(self.path).path
             if route == '/':
-                self.send_bytes(200, PAGE.encode(), 'text/html; charset=utf-8')
+                self.send_bytes(200, page, 'text/html; charset=utf-8')
             elif route.startswith('/image/'):
                 ident = unquote(route[len('/image/'):])
                 path = images.get(ident) if ID_PATTERN.fullmatch(ident) else None
@@ -295,8 +327,14 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
                 selected = self.headers.get('X-Crop-Box')
                 if selected is not None:
                     image = crop_image(image, selected)
-                matches = rank(ids, vectors, encoder.encode([prepare_image(image, preprocess)])[0])
+                matches = rank(ids, vectors, encoder.encode([prepare_image(image, preprocess)])[0],
+                               limit=12)
+                if cutoff is not None and matches[0][1] - matches[1][1] <= cutoff:
+                    self.send_json(200, {'mode': 'selected' if selected is not None else 'full',
+                                         'decision': 'no_clear_match', 'results': []})
+                    return
                 self.send_json(200, {'mode': 'selected' if selected is not None else 'full',
+                                     'decision': 'ranked',
                                      'results': [{'id': ident, 'name': names.get(ident) or ident}
                                                  for ident, _ in matches]})
             except (ValueError, OSError) as exc:
@@ -305,8 +343,9 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
     return ThreadingHTTPServer(('127.0.0.1', port), Handler)
 
 
-def serve(images, cache, names, device, port, preprocess='full'):
-    server = make_server(images, cache, names, device, port, preprocess=preprocess)
+def serve(images, cache, names, device, port, preprocess='full', policy=None):
+    server = make_server(images, cache, names, device, port, preprocess=preprocess,
+                         policy=policy)
     print(f'Visual search ({preprocess}): http://127.0.0.1:{server.server_port}/', flush=True)
     print('Press Ctrl+C in the terminal to stop.', flush=True)
     try:
@@ -327,9 +366,13 @@ def main():
     parser.add_argument('--batch-size', type=int, default=16)
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--preprocess', choices=('full', 'square-pad'), default='full')
+    parser.add_argument('--selective-policy', type=Path,
+                        help='Optional private development policy for experimental no-clear-match mode (serve only)')
     args = parser.parse_args()
     if args.batch_size < 1 or not 1 <= args.port <= 65535:
         parser.error('batch-size must be positive and port must be 1–65535')
+    if args.step == 'index' and args.selective_policy is not None:
+        parser.error('--selective-policy is only available with serve')
     try:
         images = catalogue(args.images)
         if args.step == 'index':
@@ -337,8 +380,8 @@ def main():
             print('Index saved:', args.cache.resolve())
         else:
             serve(images, args.cache, names_from_csv(args.articles), args.device, args.port,
-                  args.preprocess)
-    except (ValueError, OSError, RuntimeError, ImportError) as exc:
+                  args.preprocess, args.selective_policy)
+    except (ValueError, OSError, RuntimeError, ImportError, json.JSONDecodeError) as exc:
         parser.exit(2, f'FashionAI visual search: {exc}\n')
 
 

@@ -169,7 +169,15 @@ The previous 40-match/30-absent evaluation has been inspected and cannot be used
 .venv/bin/python selective_retrieval_evaluation.py --development reports/abo/selective_development.json --policy reports/abo/selective_policy.json --test reports/abo/selective_test.json --output reports/abo/selective_result.json
 ```
 
-The offline evaluator first saves a fixed top-two gap cutoff based on development only, maximizing correct accepted matches subject to accepting at most 10% of incorrect or absent development queries. Only then should you run the test scoring and report its coverage and accepted correct, wrong, and absent counts. It can choose to reject everything if the small development set offers no safe cutoff. The scripts check that both reports used the same index and disjoint product IDs, and the saved policy is tied to the development report's SHA-256 hash. **Do not change the cutoff or rule after seeing test results and then report the same test as independent.** This is a small catalogue-view experiment, not shopper-photo validation; it does not switch on rejection in the demo. Keep all generated photos and reports private.
+The offline evaluator first saves a fixed top-two gap cutoff based on development only, maximizing correct accepted matches subject to accepting at most 10% of incorrect or absent development queries. Only then should you run the test scoring and report its coverage and accepted correct, wrong, and absent counts. It can choose to reject everything if the small development set offers no safe cutoff. The scripts check that both reports used the same index and disjoint product IDs, and the saved policy is tied to the development report's SHA-256 hash. **Do not change the cutoff or rule after seeing test results and then report the same test as independent.** This is a small catalogue-view experiment, not shopper-photo validation; it does not automatically switch on rejection in the demo. Keep all generated photos and reports private.
+
+To try the *already fixed* policy in the local shoe demo, pass the private policy file to `serve` with the same gallery, cache and preprocessing used for the experiment:
+
+```bash
+.venv/bin/python visual_search.py serve --images data/abo/footwear_gallery --cache reports/abo/footwear_padded.npz --preprocess square-pad --selective-policy reports/abo/selective_policy.json --device mps --port 8767
+```
+
+This optional experimental mode checks the policy against the exact index bytes before starting. A top-two score gap at or below the development cutoff produces a **No clear match** message and no result cards; a larger gap shows the usual ranked results. Without `--selective-policy`, the demo always shows nearest images. A rejected query does not prove the product is absent, and an accepted result is not a verified match. The small catalogue-view test does not establish reliability for shopper photos, larger catalogues, clothing categories, or a different image index. Rebuild and re-evaluate a policy on fresh labelled data before applying it to any other catalogue.
 
 Open `http://127.0.0.1:8767/` after the commands above. You can keep your older demo on port 8766 for historical comparison; it still has the three dressers. Keep separate indexes for the two galleries.
 
