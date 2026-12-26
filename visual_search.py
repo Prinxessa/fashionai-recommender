@@ -15,6 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from brand_catalogue import read_brand_catalogue
+
 
 CHECKPOINT = 'patrickjohncyh/fashion-clip'
 IMAGE_TYPES = {'.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp'}
@@ -270,18 +272,35 @@ document.getElementById('search').addEventListener('submit',async event=>{event.
  for(const item of payload.results){const li=document.createElement('li');li.className='card';
  const img=document.createElement('img');img.src='/image/'+encodeURIComponent(item.id);img.alt='Catalogue photo of '+item.name;
  const details=document.createElement('div'),name=document.createElement('strong'),id=document.createElement('small');
- name.textContent=item.name;id.textContent='Article ID: '+item.id;details.append(name,id);li.append(img,details);list.append(li);}
+ name.textContent=item.name;id.textContent='Article ID: '+item.id;details.append(name,id);
+ if(item.category){const meta=document.createElement('small');meta.textContent=item.category+' · '+item.variant+' · '+item.price+' '+item.currency;details.append(meta);}
+ li.append(img,details);list.append(li);}
  }catch(error){status.textContent=error.message;}finally{button.disabled=false;}});
 </script></main></html>'''
 
 
-def make_server(images, cache, names, device, port, encoder=None, preprocess='full', policy=None):
+def make_server(images, cache, names, device, port, encoder=None, preprocess='full', policy=None,
+                brand_catalogue=None):
     ids, vectors = load_index(images, cache, preprocess)
+    if brand_catalogue is not None and policy is not None:
+        raise ValueError('A selective policy needs fresh evaluation on the available-only gallery.')
+    products = read_brand_catalogue(brand_catalogue, set(ids)) if brand_catalogue else None
+    if products is not None:
+        active = [index for index, ident in enumerate(ids) if products[ident]['available_qty'] > 0]
+        search_ids = [ids[index] for index in active]
+        search_vectors = vectors[active]
+        active_ids = set(search_ids)
+    else:
+        search_ids, search_vectors = ids, vectors
+        active_ids = set(ids)
     cutoff = load_selective_policy(policy, cache, len(ids)) if policy is not None else None
     notice = ('Research prototype. Experimental selective mode may withhold results when '
               'the first two similarity scores are too close. It was developed on catalogue '
               'shoe views and has not been validated on shopper photos or other catalogues.'
               if cutoff is not None else
+              'Research prototype. Results are limited to items marked available in a '
+              'local catalogue snapshot; availability may have changed. Search results '
+              'are visually similar, not verified exact matches.' if products is not None else
               'Research prototype. This search always ranks the closest available images, '
               'even if the catalogue has no suitable match.')
     page = PAGE.replace('__SEARCH_NOTICE__', notice).encode()
@@ -306,7 +325,7 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
                 self.send_bytes(200, page, 'text/html; charset=utf-8')
             elif route.startswith('/image/'):
                 ident = unquote(route[len('/image/'):])
-                path = images.get(ident) if ID_PATTERN.fullmatch(ident) else None
+                path = images.get(ident) if ID_PATTERN.fullmatch(ident) and ident in active_ids else None
                 if path is None:
                     self.send_json(404, {'error': 'Image not found.'})
                 else:
@@ -327,7 +346,8 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
                 selected = self.headers.get('X-Crop-Box')
                 if selected is not None:
                     image = crop_image(image, selected)
-                matches = rank(ids, vectors, encoder.encode([prepare_image(image, preprocess)])[0],
+                matches = rank(search_ids, search_vectors,
+                               encoder.encode([prepare_image(image, preprocess)])[0],
                                limit=12)
                 if cutoff is not None and matches[0][1] - matches[1][1] <= cutoff:
                     self.send_json(200, {'mode': 'selected' if selected is not None else 'full',
@@ -335,7 +355,8 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
                     return
                 self.send_json(200, {'mode': 'selected' if selected is not None else 'full',
                                      'decision': 'ranked',
-                                     'results': [{'id': ident, 'name': names.get(ident) or ident}
+                                     'results': [products[ident] if products is not None else
+                                                 {'id': ident, 'name': names.get(ident) or ident}
                                                  for ident, _ in matches]})
             except (ValueError, OSError) as exc:
                 self.send_json(400, {'error': str(exc)})
@@ -343,9 +364,10 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
     return ThreadingHTTPServer(('127.0.0.1', port), Handler)
 
 
-def serve(images, cache, names, device, port, preprocess='full', policy=None):
+def serve(images, cache, names, device, port, preprocess='full', policy=None,
+          brand_catalogue=None):
     server = make_server(images, cache, names, device, port, preprocess=preprocess,
-                         policy=policy)
+                         policy=policy, brand_catalogue=brand_catalogue)
     print(f'Visual search ({preprocess}): http://127.0.0.1:{server.server_port}/', flush=True)
     print('Press Ctrl+C in the terminal to stop.', flush=True)
     try:
@@ -361,6 +383,8 @@ def main():
     parser.add_argument('step', choices=('index', 'serve'))
     parser.add_argument('--images', type=Path, required=True, help='Local JPG/PNG/WebP folder; filenames are article IDs')
     parser.add_argument('--articles', type=Path, help='Optional local articles.csv for article names')
+    parser.add_argument('--brand-catalogue', type=Path,
+                        help='Optional local product and availability snapshot CSV (serve only)')
     parser.add_argument('--cache', type=Path, default=Path('reports/visual_search/embeddings.npz'))
     parser.add_argument('--device', choices=('mps', 'cpu'), default='cpu')
     parser.add_argument('--batch-size', type=int, default=16)
@@ -373,6 +397,10 @@ def main():
         parser.error('batch-size must be positive and port must be 1–65535')
     if args.step == 'index' and args.selective_policy is not None:
         parser.error('--selective-policy is only available with serve')
+    if args.step == 'index' and args.brand_catalogue is not None:
+        parser.error('--brand-catalogue is only available with serve')
+    if args.articles and args.brand_catalogue:
+        parser.error('Use either --articles or --brand-catalogue, not both')
     try:
         images = catalogue(args.images)
         if args.step == 'index':
@@ -380,7 +408,7 @@ def main():
             print('Index saved:', args.cache.resolve())
         else:
             serve(images, args.cache, names_from_csv(args.articles), args.device, args.port,
-                  args.preprocess, args.selective_policy)
+                  args.preprocess, args.selective_policy, args.brand_catalogue)
     except (ValueError, OSError, RuntimeError, ImportError, json.JSONDecodeError) as exc:
         parser.exit(2, f'FashionAI visual search: {exc}\n')
 
