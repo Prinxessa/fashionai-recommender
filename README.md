@@ -190,6 +190,16 @@ For a brand-shaped demo, create a **private** CSV with exactly these columns: `a
 
 Copy the example CSV to `data/brand/products.csv` and replace its rows with IDs for **all** images in your chosen folder. The demo ranks only rows with `available_qty` greater than zero and shows the local name, category, variant, and price. In brand mode, a category selector lists only categories with available items. Choosing one restricts retrieval to that category; "All available categories" searches across them. The shopper chooses the category manually: the model does not recognize a garment type or verify the selection. It is a static snapshot: changes to inventory require restarting the server with an updated CSV, and a displayed quantity does not confirm live stock. Do not combine this mode with `--selective-policy`: removing or filtering images changes the score gap, so the old shoe cutoff is not valid for the filtered gallery. This is the start of a retailer-facing catalogue layer, not a stock integration or sales-impact measurement.
 
+### Catalogue-gap feedback (local prototype)
+
+To let a shopper explicitly describe an item the local brand catalogue did not satisfy, add a private log path to the brand `serve` command above:
+
+```bash
+.venv/bin/python visual_search.py serve --images data/images --cache reports/brand/index.npz --brand-catalogue data/brand/products.csv --feedback-log reports/brand/requests.jsonl --device cpu --port 8768
+```
+
+After searching, the shopper can choose a category (including "Other / not carried") and submit a short description. The page links to `http://127.0.0.1:8768/insights`, which counts repeated requests. This is **explicit, unverified feedback**, not an automatic assessment of missing products, sales, or demand. The app does not save the upload, shopper identity or search result in the feedback log. Do not enter personal information. Both the log and the dashboard stay on this computer; the server binds to localhost and has no account system. `reports/` is ignored by Git. The other category choices come from the currently available snapshot, and changing that snapshot requires a restart. This feedback can motivate a future research study of whether search misses improve catalogue decisions, but it has not yet been validated with a brand.
+
 Open `http://127.0.0.1:8767/` after the commands above. You can keep your older demo on port 8766 for historical comparison; it still has the three dressers. Keep separate indexes for the two galleries.
 
 ## Data, scope and research integrity

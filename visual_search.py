@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from brand_catalogue import read_brand_catalogue
+from catalogue_feedback import record_gap, summarize_gaps
 
 
 CHECKPOINT = 'patrickjohncyh/fashion-clip'
@@ -237,6 +238,7 @@ button:disabled{opacity:.6;cursor:wait}button:focus-visible,input:focus-visible{
 <canvas id="preview" role="img" aria-label="Selected photo; drag to select an item" hidden></canvas>
 <button id="clear" type="button" hidden>Clear selection</button><button id="button">Find similar items</button></form>
 <h2>Closest catalogue images</h2><p id="status" role="status" aria-live="polite">Choose an image to begin.</p><ol id="results" class="cards"></ol>
+__FEEDBACK_UI__
 <footer>Images are loaded from your local catalogue. Article names, when present, come from your local CSV. No images or customer histories are included in the public Git repository.</footer>
 <script>
 const photo=document.getElementById('photo'),preview=document.getElementById('preview'),ctx=preview.getContext('2d');
@@ -284,12 +286,42 @@ document.getElementById('search').addEventListener('submit',async event=>{event.
  }catch(error){status.textContent=error.message;}finally{button.disabled=false;}});
 </script></main></html>'''
 
+FEEDBACK_UI = '''<section class="notice"><h2>Couldn't find what you wanted?</h2>
+<p>Tell this local brand demo what was missing. This is your feedback, not an automatic finding. Do not include personal information; your uploaded photo is not saved.</p>
+<form id="gap-form"><label for="gap-category">Category</label><select id="gap-category" required></select>
+<label for="gap-description">Describe the missing item</label><input id="gap-description" maxlength="120" minlength="3" required placeholder="e.g. red wide-leg trousers">
+<button>Submit feedback</button><p id="gap-status" role="status" aria-live="polite"></p></form>
+<p><a href="/insights">View local merchant feedback summary</a></p></section>
+<script>fetch('/categories').then(r=>r.json()).then(data=>{
+ const select=document.getElementById('gap-category');for(const value of data.categories){
+ const option=document.createElement('option');option.value=value;option.textContent=value;select.append(option);}
+ const other=document.createElement('option');other.value='Other / not carried';other.textContent=other.value;select.append(other);});
+document.getElementById('gap-form').addEventListener('submit',async event=>{
+ event.preventDefault();const form=event.currentTarget,button=form.querySelector('button'),status=document.getElementById('gap-status');
+ button.disabled=true;try{const response=await fetch('/feedback',{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({category:document.getElementById('gap-category').value,description:document.getElementById('gap-description').value})});
+ const result=await response.json();if(!response.ok)throw Error(result.error||'Could not save feedback.');
+ status.textContent='Thanks. Your request was recorded on this computer.';form.reset();
+ }catch(error){status.textContent=error.message;}finally{button.disabled=false;}});</script>'''
+
+INSIGHTS_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FashionAI · Catalogue gaps</title><style>body{font:18px system-ui;max-width:900px;margin:3rem auto;padding:0 1rem;color:#203b32;background:#f5f3ed}li{padding:.8rem;margin:.5rem 0;background:white;border-radius:.5rem}a{color:#204f3d}</style>
+<h1>Requests the catalogue did not satisfy</h1><p>Explicit shopper feedback from this computer. Counts are not verified demand, purchases, or proof that an item is absent.</p>
+<p id="count">Loading…</p><ol id="requests"></ol><a href="/">Back to search</a>
+<script>fetch('/insights.json').then(r=>r.json()).then(data=>{
+ document.getElementById('count').textContent=data.total+' submitted request(s)';
+ const list=document.getElementById('requests');for(const item of data.requests){const li=document.createElement('li');
+ li.textContent=item.category+' · '+item.description+' · '+item.count+' request(s)';list.append(li);}
+}).catch(()=>{document.getElementById('count').textContent='Could not load feedback.';});</script></html>'''
+
 
 def make_server(images, cache, names, device, port, encoder=None, preprocess='full', policy=None,
-                brand_catalogue=None):
+                brand_catalogue=None, feedback_log=None):
     ids, vectors = load_index(images, cache, preprocess)
     if brand_catalogue is not None and policy is not None:
         raise ValueError('A selective policy needs fresh evaluation on the available-only gallery.')
+    if feedback_log is not None and brand_catalogue is None:
+        raise ValueError('Feedback requires a brand catalogue.')
     products = read_brand_catalogue(brand_catalogue, set(ids)) if brand_catalogue else None
     if products is not None:
         active = [index for index, ident in enumerate(ids) if products[ident]['available_qty'] > 0]
@@ -310,7 +342,8 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
               'are visually similar, not verified exact matches.' if products is not None else
               'Research prototype. This search always ranks the closest available images, '
               'even if the catalogue has no suitable match.')
-    page = PAGE.replace('__SEARCH_NOTICE__', notice).encode()
+    page = PAGE.replace('__SEARCH_NOTICE__', notice).replace(
+        '__FEEDBACK_UI__', FEEDBACK_UI if feedback_log is not None else '').encode()
     encoder = encoder or ImageEncoder(device)
     class Handler(BaseHTTPRequestHandler):
         def send_bytes(self, status, payload, content_type):
@@ -332,6 +365,10 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
                 self.send_bytes(200, page, 'text/html; charset=utf-8')
             elif route == '/categories' and products is not None:
                 self.send_json(200, {'categories': categories})
+            elif route == '/insights' and feedback_log is not None:
+                self.send_bytes(200, INSIGHTS_PAGE.encode(), 'text/html; charset=utf-8')
+            elif route == '/insights.json' and feedback_log is not None:
+                self.send_json(200, summarize_gaps(feedback_log))
             elif route.startswith('/image/'):
                 ident = unquote(route[len('/image/'):])
                 path = images.get(ident) if ID_PATTERN.fullmatch(ident) and ident in active_ids else None
@@ -344,6 +381,27 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
 
         def do_POST(self):
             url = urlsplit(self.path)
+            if url.path == '/feedback' and feedback_log is not None:
+                try:
+                    origin = self.headers.get('Origin')
+                    if origin and origin != f'http://127.0.0.1:{self.server.server_port}':
+                        raise ValueError('Feedback must come from this local page.')
+                    size = int(self.headers.get('Content-Length', '0'))
+                    if not 0 < size <= 2048 or self.headers.get('Content-Type') != 'application/json':
+                        raise ValueError('Send a small JSON feedback request.')
+                    data = json.loads(self.rfile.read(size))
+                    if not isinstance(data, dict) or set(data) != {'category', 'description'}:
+                        raise ValueError('Choose a category and describe the missing item.')
+                    if (not isinstance(data['category'], str)
+                            or data['category'] not in (*categories, 'Other / not carried')):
+                        raise ValueError('Choose a feedback category.')
+                    if not isinstance(data['description'], str):
+                        raise ValueError('Describe the missing item in text.')
+                    record_gap(feedback_log, data['category'], data['description'])
+                    self.send_json(200, {'recorded': True})
+                except (ValueError, OSError, json.JSONDecodeError) as exc:
+                    self.send_json(400, {'error': str(exc)})
+                return
             if url.path != '/search':
                 self.send_json(404, {'error': 'Page not found.'}); return
             try:
@@ -390,9 +448,10 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
 
 
 def serve(images, cache, names, device, port, preprocess='full', policy=None,
-          brand_catalogue=None):
+          brand_catalogue=None, feedback_log=None):
     server = make_server(images, cache, names, device, port, preprocess=preprocess,
-                         policy=policy, brand_catalogue=brand_catalogue)
+                         policy=policy, brand_catalogue=brand_catalogue,
+                         feedback_log=feedback_log)
     print(f'Visual search ({preprocess}): http://127.0.0.1:{server.server_port}/', flush=True)
     print('Press Ctrl+C in the terminal to stop.', flush=True)
     try:
@@ -410,6 +469,8 @@ def main():
     parser.add_argument('--articles', type=Path, help='Optional local articles.csv for article names')
     parser.add_argument('--brand-catalogue', type=Path,
                         help='Optional local product and availability snapshot CSV (serve only)')
+    parser.add_argument('--feedback-log', type=Path,
+                        help='Optional private JSONL for explicit brand-demo requests (serve only)')
     parser.add_argument('--cache', type=Path, default=Path('reports/visual_search/embeddings.npz'))
     parser.add_argument('--device', choices=('mps', 'cpu'), default='cpu')
     parser.add_argument('--batch-size', type=int, default=16)
@@ -424,6 +485,8 @@ def main():
         parser.error('--selective-policy is only available with serve')
     if args.step == 'index' and args.brand_catalogue is not None:
         parser.error('--brand-catalogue is only available with serve')
+    if args.step == 'index' and args.feedback_log is not None:
+        parser.error('--feedback-log is only available with serve')
     if args.articles and args.brand_catalogue:
         parser.error('Use either --articles or --brand-catalogue, not both')
     try:
@@ -433,7 +496,7 @@ def main():
             print('Index saved:', args.cache.resolve())
         else:
             serve(images, args.cache, names_from_csv(args.articles), args.device, args.port,
-                  args.preprocess, args.selective_policy, args.brand_catalogue)
+                  args.preprocess, args.selective_policy, args.brand_catalogue, args.feedback_log)
     except (ValueError, OSError, RuntimeError, ImportError, json.JSONDecodeError) as exc:
         parser.exit(2, f'FashionAI visual search: {exc}\n')
 
