@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from brand_catalogue import read_brand_catalogue
-from catalogue_feedback import record_gap, record_review, summarize_gaps
+from catalogue_feedback import export_review_csv, record_gap, record_review, summarize_gaps
 
 
 CHECKPOINT = 'patrickjohncyh/fashion-clip'
@@ -307,9 +307,10 @@ document.getElementById('gap-form').addEventListener('submit',async event=>{
 INSIGHTS_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FashionAI · Catalogue review</title><style>body{font:18px system-ui;max-width:900px;margin:3rem auto;padding:0 1rem;color:#203b32;background:#f5f3ed}li{padding:1rem;margin:.7rem 0;background:white;border-radius:.5rem}a{color:#204f3d}label{display:block;margin:.6rem 0}input,select,button{font:inherit;padding:.35rem}button{background:#204f3d;color:white;border:0;border-radius:.3rem;cursor:pointer}</style>
 <h1>Review catalogue requests</h1><p>Explicit shopper feedback from this computer. Counts are not verified demand, purchases, or proof that an item is absent. A possible gap is a manual assessment, not a sales forecast.</p>
-<p id="count">Loading…</p><ol id="requests"></ol><a href="/">Back to search</a>
+<p id="count">Loading…</p><p id="review-counts"></p><p><a href="/insights.csv" download="catalogue_review.csv">Download private review CSV</a></p><ol id="requests"></ol><a href="/">Back to search</a>
 <script>async function refresh(){try{const response=await fetch('/insights.json'),data=await response.json();
  document.getElementById('count').textContent=data.total+' submitted request(s) · '+data.requests.length+' distinct description(s)';
+ const counts=data.reviewed_groups;document.getElementById('review-counts').textContent=counts.needs_review+' to review · '+counts.catalogue_match+' covered · '+counts.possible_gap+' possible gap(s). Counts are distinct descriptions, not shoppers.';
  const list=document.getElementById('requests');list.replaceChildren();for(const item of data.requests){const li=document.createElement('li');
  const title=document.createElement('strong');title.textContent=item.category+' · '+item.description+' · '+item.count+' request(s)';
  const form=document.createElement('form'),label=document.createElement('label'),select=document.createElement('select');
@@ -383,6 +384,9 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
                 self.send_bytes(200, INSIGHTS_PAGE.encode(), 'text/html; charset=utf-8')
             elif route == '/insights.json' and feedback_log is not None:
                 self.send_json(200, summarize_gaps(feedback_log, active_ids))
+            elif route == '/insights.csv' and feedback_log is not None:
+                self.send_bytes(200, export_review_csv(summarize_gaps(feedback_log, active_ids)),
+                                'text/csv; charset=utf-8')
             elif route.startswith('/image/'):
                 ident = unquote(route[len('/image/'):])
                 path = images.get(ident) if ID_PATTERN.fullmatch(ident) and ident in active_ids else None

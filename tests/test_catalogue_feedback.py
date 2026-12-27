@@ -8,7 +8,7 @@ import urllib.request
 from pathlib import Path
 
 from brand_catalogue import FIELDS
-from catalogue_feedback import summarize_gaps
+from catalogue_feedback import export_review_csv, summarize_gaps
 from visual_search import catalogue, make_server, save_index
 
 
@@ -66,6 +66,7 @@ class CatalogueFeedbackTests(unittest.TestCase):
                 with urllib.request.urlopen(base + '/insights.json', timeout=5) as response:
                     summary = json.load(response)
                 self.assertEqual(summary['total'], 3)
+                self.assertEqual(summary['reviewed_groups']['needs_review'], 2)
                 self.assertEqual(summary['requests'][0]['count'], 2)
                 self.assertEqual(summary['requests'][0]['description'], 'red wide-leg trousers')
                 self.assertEqual(summary['requests'][0]['review']['status'], 'needs_review')
@@ -100,6 +101,15 @@ class CatalogueFeedbackTests(unittest.TestCase):
                 self.assertEqual((reviewed['status'], reviewed['article_id']),
                                  ('catalogue_match', 'shoe'))
                 self.assertTrue(summarize_gaps(log, set())['requests'][0]['review']['stale'])
+                self.assertEqual(summarize_gaps(log, set())['reviewed_groups']['needs_review'], 2)
+                with urllib.request.urlopen(base + '/insights.csv', timeout=5) as response:
+                    self.assertIn('text/csv', response.headers['Content-Type'])
+                    exported = list(csv.DictReader(response.read().decode('utf-8-sig').splitlines()))
+                self.assertEqual(len(exported), 2)
+                self.assertEqual(exported[0]['submission_count'], '2')
+                self.assertEqual(exported[0]['manual_status'], 'catalogue_match')
+                self.assertEqual(exported[0]['matched_article_id'], 'shoe')
+                self.assertEqual(exported[0]['requires_recheck'], 'no')
                 self.assertNotIn(b'private image bytes', log.read_bytes())
                 with urllib.request.urlopen(base + '/insights', timeout=5) as response:
                     page = response.read()
@@ -118,6 +128,14 @@ class CatalogueFeedbackTests(unittest.TestCase):
                 thread.join(timeout=5)
             with self.assertRaisesRegex(ValueError, 'requires a brand catalogue'):
                 make_server(images, cache, {}, 'cpu', 0, Encoder(), feedback_log=log)
+
+    def test_review_export_escapes_spreadsheet_formulas(self):
+        summary = {'requests': [{'category': '+Footwear', 'description': '=HYPERLINK("x")',
+                                 'count': 1, 'review': {'status': 'possible_gap',
+                                                        'article_id': ''}}]}
+        exported = list(csv.DictReader(export_review_csv(summary).decode('utf-8-sig').splitlines()))
+        self.assertEqual(exported[0]['category'], "'+Footwear")
+        self.assertEqual(exported[0]['description'], "'=HYPERLINK(\"x\")")
 
 
 if __name__ == '__main__':
