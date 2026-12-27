@@ -8,6 +8,7 @@ import urllib.request
 from pathlib import Path
 
 from brand_catalogue import FIELDS
+from catalogue_feedback import summarize_gaps
 from visual_search import catalogue, make_server, save_index
 
 
@@ -67,9 +68,43 @@ class CatalogueFeedbackTests(unittest.TestCase):
                 self.assertEqual(summary['total'], 3)
                 self.assertEqual(summary['requests'][0]['count'], 2)
                 self.assertEqual(summary['requests'][0]['description'], 'red wide-leg trousers')
+                self.assertEqual(summary['requests'][0]['review']['status'], 'needs_review')
+                ident = summary['requests'][0]['id']
+
+                def review(request_id, status, article_id='', origin=None):
+                    headers = {'Content-Type': 'application/json'}
+                    if origin:
+                        headers['Origin'] = origin
+                    request = urllib.request.Request(base + '/review', method='POST',
+                        data=json.dumps({'id': request_id, 'status': status,
+                                         'article_id': article_id}).encode(), headers=headers)
+                    return urllib.request.urlopen(request, timeout=5)
+
+                with review(ident, 'possible_gap') as response:
+                    self.assertTrue(json.load(response)['recorded'])
+                with urllib.request.urlopen(base + '/insights.json', timeout=5) as response:
+                    self.assertEqual(json.load(response)['requests'][0]['review']['status'],
+                                     'possible_gap')
+                for request_id, status, article_id, origin in (
+                    ('unknown', 'possible_gap', '', None),
+                    (ident, 'catalogue_match', 'unknown', None),
+                    (ident, 'possible_gap', 'shoe', None),
+                    (ident, 'catalogue_match', 'shoe', 'https://other.example')):
+                    with self.assertRaises(urllib.error.HTTPError) as caught:
+                        review(request_id, status, article_id, origin)
+                    self.assertEqual(caught.exception.code, 400)
+                with review(ident, 'catalogue_match', 'shoe') as response:
+                    self.assertTrue(json.load(response)['recorded'])
+                with urllib.request.urlopen(base + '/insights.json', timeout=5) as response:
+                    reviewed = json.load(response)['requests'][0]['review']
+                self.assertEqual((reviewed['status'], reviewed['article_id']),
+                                 ('catalogue_match', 'shoe'))
+                self.assertTrue(summarize_gaps(log, set())['requests'][0]['review']['stale'])
                 self.assertNotIn(b'private image bytes', log.read_bytes())
                 with urllib.request.urlopen(base + '/insights', timeout=5) as response:
-                    self.assertIn(b'not verified demand', response.read())
+                    page = response.read()
+                    self.assertIn(b'not verified demand', page)
+                    self.assertIn(b'Possible assortment gap', page)
                 for category, description, origin in (
                     ('Other', 'missing hat', None), ('Footwear', 'x', None),
                     ('Footwear', 'missing shoe', 'https://other.example')):
