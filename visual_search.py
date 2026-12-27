@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from brand_catalogue import read_brand_catalogue
-from catalogue_feedback import record_gap, summarize_gaps
+from catalogue_feedback import record_gap, record_review, summarize_gaps
 
 
 CHECKPOINT = 'patrickjohncyh/fashion-clip'
@@ -305,14 +305,28 @@ document.getElementById('gap-form').addEventListener('submit',async event=>{
  }catch(error){status.textContent=error.message;}finally{button.disabled=false;}});</script>'''
 
 INSIGHTS_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FashionAI · Catalogue gaps</title><style>body{font:18px system-ui;max-width:900px;margin:3rem auto;padding:0 1rem;color:#203b32;background:#f5f3ed}li{padding:.8rem;margin:.5rem 0;background:white;border-radius:.5rem}a{color:#204f3d}</style>
-<h1>Requests the catalogue did not satisfy</h1><p>Explicit shopper feedback from this computer. Counts are not verified demand, purchases, or proof that an item is absent.</p>
+<title>FashionAI · Catalogue review</title><style>body{font:18px system-ui;max-width:900px;margin:3rem auto;padding:0 1rem;color:#203b32;background:#f5f3ed}li{padding:1rem;margin:.7rem 0;background:white;border-radius:.5rem}a{color:#204f3d}label{display:block;margin:.6rem 0}input,select,button{font:inherit;padding:.35rem}button{background:#204f3d;color:white;border:0;border-radius:.3rem;cursor:pointer}</style>
+<h1>Review catalogue requests</h1><p>Explicit shopper feedback from this computer. Counts are not verified demand, purchases, or proof that an item is absent. A possible gap is a manual assessment, not a sales forecast.</p>
 <p id="count">Loading…</p><ol id="requests"></ol><a href="/">Back to search</a>
-<script>fetch('/insights.json').then(r=>r.json()).then(data=>{
- document.getElementById('count').textContent=data.total+' submitted request(s)';
- const list=document.getElementById('requests');for(const item of data.requests){const li=document.createElement('li');
- li.textContent=item.category+' · '+item.description+' · '+item.count+' request(s)';list.append(li);}
-}).catch(()=>{document.getElementById('count').textContent='Could not load feedback.';});</script></html>'''
+<script>async function refresh(){try{const response=await fetch('/insights.json'),data=await response.json();
+ document.getElementById('count').textContent=data.total+' submitted request(s) · '+data.requests.length+' distinct description(s)';
+ const list=document.getElementById('requests');list.replaceChildren();for(const item of data.requests){const li=document.createElement('li');
+ const title=document.createElement('strong');title.textContent=item.category+' · '+item.description+' · '+item.count+' request(s)';
+ const form=document.createElement('form'),label=document.createElement('label'),select=document.createElement('select');
+ label.textContent='Manual review: ';for(const [value,text] of [['needs_review','Needs review'],['catalogue_match','Covered by available item'],['possible_gap','Possible assortment gap']]){
+ const option=document.createElement('option');option.value=value;option.textContent=text;select.append(option);}
+ select.value=item.review.status;label.append(select);
+ const articleLabel=document.createElement('label'),input=document.createElement('input');articleLabel.textContent='Available article ID (when covered): ';
+ input.maxLength=80;input.value=item.review.article_id;articleLabel.append(input);
+ const showArticle=()=>{articleLabel.hidden=select.value!=='catalogue_match';if(articleLabel.hidden)input.value='';};
+ select.addEventListener('change',showArticle);showArticle();
+ const button=document.createElement('button'),status=document.createElement('p');button.textContent='Save review';status.setAttribute('role','status');
+ if(item.review.stale)status.textContent='Previously linked item is unavailable in this snapshot. Review again.';
+ form.append(label,articleLabel,button,status);form.addEventListener('submit',async event=>{event.preventDefault();button.disabled=true;
+ try{const res=await fetch('/review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:item.id,status:select.value,article_id:input.value.trim()})});
+ const result=await res.json();if(!res.ok)throw Error(result.error||'Could not save review.');await refresh();}
+ catch(error){status.textContent=error.message;}finally{button.disabled=false;}});li.append(title,form);list.append(li);}
+ }catch(error){document.getElementById('count').textContent='Could not load feedback.';}}refresh();</script></html>'''
 
 
 def make_server(images, cache, names, device, port, encoder=None, preprocess='full', policy=None,
@@ -368,7 +382,7 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
             elif route == '/insights' and feedback_log is not None:
                 self.send_bytes(200, INSIGHTS_PAGE.encode(), 'text/html; charset=utf-8')
             elif route == '/insights.json' and feedback_log is not None:
-                self.send_json(200, summarize_gaps(feedback_log))
+                self.send_json(200, summarize_gaps(feedback_log, active_ids))
             elif route.startswith('/image/'):
                 ident = unquote(route[len('/image/'):])
                 path = images.get(ident) if ID_PATTERN.fullmatch(ident) and ident in active_ids else None
@@ -398,6 +412,22 @@ def make_server(images, cache, names, device, port, encoder=None, preprocess='fu
                     if not isinstance(data['description'], str):
                         raise ValueError('Describe the missing item in text.')
                     record_gap(feedback_log, data['category'], data['description'])
+                    self.send_json(200, {'recorded': True})
+                except (ValueError, OSError, json.JSONDecodeError) as exc:
+                    self.send_json(400, {'error': str(exc)})
+                return
+            if url.path == '/review' and feedback_log is not None:
+                try:
+                    origin = self.headers.get('Origin')
+                    if origin and origin != f'http://127.0.0.1:{self.server.server_port}':
+                        raise ValueError('Review must come from this local page.')
+                    size = int(self.headers.get('Content-Length', '0'))
+                    if not 0 < size <= 2048 or self.headers.get('Content-Type') != 'application/json':
+                        raise ValueError('Send a small JSON review request.')
+                    data = json.loads(self.rfile.read(size))
+                    if not isinstance(data, dict) or set(data) != {'id', 'status', 'article_id'}:
+                        raise ValueError('Choose a request and review status.')
+                    record_review(feedback_log, data['id'], data['status'], data['article_id'], active_ids)
                     self.send_json(200, {'recorded': True})
                 except (ValueError, OSError, json.JSONDecodeError) as exc:
                     self.send_json(400, {'error': str(exc)})
