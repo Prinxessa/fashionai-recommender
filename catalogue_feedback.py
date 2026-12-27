@@ -1,5 +1,7 @@
 """Private, explicit shopper feedback for a localhost brand catalogue demo."""
 import hashlib
+import csv
+import io
 import json
 import threading
 from collections import Counter
@@ -52,13 +54,36 @@ def summarize_gaps(path, available_ids=None):
                            if review['status'] == 'catalogue_match'
                            and review['article_id'] not in available_ids else review)
                    for ident, review in reviews.items()}
-    return {'total': sum(counts.values()),
-            'requests': [{'id': request_id(category, description),
+    requests = [{'id': request_id(category, description),
                           'category': category, 'description': description, 'count': count,
                           'review': reviews.get(request_id(category, description),
                                                 {'status': 'needs_review', 'article_id': ''})}
                          for (category, description), count in
-                         sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))]}
+                         sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))]
+    statuses = Counter('needs_review' if item['review'].get('stale') else
+                       item['review']['status'] for item in requests)
+    return {'total': sum(counts.values()), 'requests': requests,
+            'reviewed_groups': {'needs_review': statuses['needs_review'],
+                                'catalogue_match': statuses['catalogue_match'],
+                                'possible_gap': statuses['possible_gap']}}
+
+
+def export_review_csv(summary):
+    """Downloadable aggregate review; guard spreadsheet cells from formula execution."""
+    def safe(value):
+        value = str(value)
+        return "'" + value if value.lstrip().startswith(('=', '+', '-', '@')) else value
+
+    output = io.StringIO(newline='')
+    writer = csv.writer(output)
+    writer.writerow(('category', 'description', 'submission_count', 'manual_status',
+                     'matched_article_id', 'requires_recheck'))
+    for item in summary['requests']:
+        review = item['review']
+        writer.writerow((safe(item['category']), safe(item['description']), item['count'],
+                         review['status'], safe(review['article_id']),
+                         'yes' if review.get('stale') else 'no'))
+    return output.getvalue().encode('utf-8-sig')
 
 
 def record_review(path, ident, status, article_id, available_ids):
