@@ -190,6 +190,24 @@ For a brand-shaped demo, create a **private** CSV with exactly these columns: `a
 
 Copy the example CSV to `data/brand/products.csv` and replace its rows with IDs for **all** images in your chosen folder. The demo ranks only rows with `available_qty` greater than zero and shows the local name, category, variant, and price. In brand mode, a category selector lists only categories with available items. Choosing one restricts retrieval to that category; "All available categories" searches across them. The shopper chooses the category manually: the model does not recognize a garment type or verify the selection. It is a static snapshot: changes to inventory require restarting the server with an updated CSV, and a displayed quantity does not confirm live stock. Do not combine this mode with `--selective-policy`: removing or filtering images changes the score gap, so the old shoe cutoff is not valid for the filtered gallery. This is the start of a retailer-facing catalogue layer, not a stock integration or sales-impact measurement.
 
+### Evaluate a brand catalogue snapshot
+
+Before interpreting a brand demo, measure exact-item retrieval with **separately photographed and labelled** product photos. Create a private CSV with exactly `query_file,article_id,selected_category`. Put each query photo in a separate `data/brand/queries/` directory. `article_id` is its known product in the indexed gallery. Leave `selected_category` empty to search all available items, or enter a category exactly as a shopper would select it in the demo. Every labelled product must be available in the snapshot and belong to its selected category. Do not use copies of the gallery photos as queries.
+
+```csv
+query_file,article_id,selected_category
+shoe_side_view.jpg,shoe001,Footwear
+shoe_on_foot.jpg,shoe001,
+```
+
+After indexing the same images used by the brand demo, run:
+
+```bash
+.venv/bin/python brand_retrieval_evaluation.py --images data/brand/images --queries data/brand/queries --labels data/brand/labels.csv --cache reports/brand/index.npz --brand-catalogue data/brand/products.csv --output reports/brand/retrieval.json --device cpu
+```
+
+Use the same `--preprocess` option as the index and demo if it is `square-pad`. The private report includes overall and per-selection Hit@1/5/12, the candidate count for each query, and fingerprints of the index and effective availability/category filter. A category result assumes the shopper selected the correct category; it does not evaluate automatic garment classification. This evaluates only **known, available exact matches**, not no-match detection, shopper satisfaction, sales, or how well the model handles other brands. Record the gallery and query sizes when sharing results. Keep the labelled photos, product snapshot, and report in ignored `data/` and `reports/` folders.
+
 ### Catalogue-gap feedback (local prototype)
 
 To let a shopper explicitly describe an item the local brand catalogue did not satisfy, add a private log path to the brand `serve` command above:
