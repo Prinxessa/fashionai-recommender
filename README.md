@@ -181,14 +181,30 @@ This optional experimental mode checks the policy against the exact index bytes 
 
 ### Local brand catalogue snapshot
 
+If you do not yet have brand data, start with a **small private pilot** using photos you own or are authorized to use. For example, collect 20–50 distinct products and a separate view of each product as a query. Include more than one category if you want to study category filtering. Keep a record of who selected the products and how the query views were taken; a convenient or studio-only sample will not represent all shopper photos. Do not collect customer faces, personal information, or private brand inventory without permission.
+
+After placing one product image per article in `data/brand/images/`, create a private template with its filename stems as IDs:
+
+```bash
+.venv/bin/python brand_pilot_prepare.py --images data/brand/images --output-dir data/brand
+```
+
+Fill **every** product fact, stock quantity, price and currency in `data/brand/products.csv` yourself. The helper leaves them blank deliberately; the demo refuses incomplete rows. Once you have independent photos in `data/brand/queries/`, create the query template without replacing the product file:
+
+```bash
+.venv/bin/python brand_pilot_prepare.py --images data/brand/images --queries data/brand/queries --output-dir data/brand --labels-only
+```
+
+Fill the known `article_id` and optional shopper-selected category in `data/brand/labels.csv` yourself. The helper rejects byte-for-byte copies of catalogue photos; it does not verify that a different photo depicts the same product. It never guesses a label or overwrites a prior template. If you have both sets of photos at the start, omit `--labels-only` and use `--images` and `--queries` together to generate both files. These private CSVs are ignored by Git. Then index, run the demo, and evaluate the labelled queries as described below.
+
 For a brand-shaped demo, create a **private** CSV with exactly these columns: `article_id,name,category,variant,season,available_qty,price,currency`. Every indexed image must have one row; `article_id` matches the filename stem. `available_qty` is a nonnegative whole number, `price` is a nonnegative amount with at most two decimal places, and `currency` is a three-letter uppercase code. [A fictional CSV example](examples/fictional/brand_catalogue.csv) uses invented names, prices, and quantities; supply your own authorized product photos named `shoe001.jpg` and `shoe002.jpg` to try it. Those example values are not a real brand's inventory.
 
 ```bash
-.venv/bin/python visual_search.py index --images data/images --cache reports/brand/index.npz --device cpu
-.venv/bin/python visual_search.py serve --images data/images --cache reports/brand/index.npz --brand-catalogue data/brand/products.csv --device cpu --port 8768
+.venv/bin/python visual_search.py index --images data/brand/images --cache reports/brand/index.npz --device cpu
+.venv/bin/python visual_search.py serve --images data/brand/images --cache reports/brand/index.npz --brand-catalogue data/brand/products.csv --device cpu --port 8768
 ```
 
-Copy the example CSV to `data/brand/products.csv` and replace its rows with IDs for **all** images in your chosen folder. The demo ranks only rows with `available_qty` greater than zero and shows the local name, category, variant, and price. In brand mode, a category selector lists only categories with available items. Choosing one restricts retrieval to that category; "All available categories" searches across them. The shopper chooses the category manually: the model does not recognize a garment type or verify the selection. It is a static snapshot: changes to inventory require restarting the server with an updated CSV, and a displayed quantity does not confirm live stock. Do not combine this mode with `--selective-policy`: removing or filtering images changes the score gap, so the old shoe cutoff is not valid for the filtered gallery. This is the start of a retailer-facing catalogue layer, not a stock integration or sales-impact measurement.
+Fill the generated template, or copy the example CSV to `data/brand/products.csv` if you did not generate one, and replace its rows with IDs for **all** images in your chosen folder. The demo ranks only rows with `available_qty` greater than zero and shows the local name, category, variant, and price. In brand mode, a category selector lists only categories with available items. Choosing one restricts retrieval to that category; "All available categories" searches across them. The shopper chooses the category manually: the model does not recognize a garment type or verify the selection. It is a static snapshot: changes to inventory require restarting the server with an updated CSV, and a displayed quantity does not confirm live stock. Do not combine this mode with `--selective-policy`: removing or filtering images changes the score gap, so the old shoe cutoff is not valid for the filtered gallery. This is the start of a retailer-facing catalogue layer, not a stock integration or sales-impact measurement.
 
 ### Evaluate a brand catalogue snapshot
 
@@ -213,12 +229,12 @@ Use the same `--preprocess` option as the index and demo if it is `square-pad`. 
 To let a shopper explicitly describe an item the local brand catalogue did not satisfy, add a private log path to the brand `serve` command above:
 
 ```bash
-.venv/bin/python visual_search.py serve --images data/images --cache reports/brand/index.npz --brand-catalogue data/brand/products.csv --feedback-log reports/brand/requests.jsonl --device cpu --port 8768
+.venv/bin/python visual_search.py serve --images data/brand/images --cache reports/brand/index.npz --brand-catalogue data/brand/products.csv --feedback-log reports/brand/requests.jsonl --device cpu --port 8768
 ```
 
 After searching, the shopper can choose a category (including "Other / not carried") and submit a short description. The page links to `http://127.0.0.1:8768/insights`, which counts repeated descriptions. A local merchant can review each distinct description as **needs review**, **covered by available item** (requiring an article ID from the current snapshot), or **possible assortment gap**. The dashboard shows distinct descriptions in each review state and offers a **private CSV download** with category, normalized description, submission count, manual status, linked article ID, and a flag when that item is no longer available in the current snapshot. Open that CSV only on a trusted machine; it contains shoppers' own words. The latest manual decision is stored separately in `reports/brand/requests.reviews.jsonl`; the original feedback remains intact. These are **explicit, unverified submissions and manual assessments**, not an automatic assessment of missing products, unique shoppers, sales, or demand. The app does not save the upload, shopper identity or search result in the feedback log. Do not enter personal information. Both logs and the dashboard stay on this computer; the server binds to localhost and has no account system. Do not expose this demo to the public internet. `reports/` is ignored by Git. The other category choices come from the currently available snapshot, and changing that snapshot requires a restart. This feedback can motivate a future research study of whether search misses improve catalogue decisions, but it has not yet been validated with a brand.
 
-Open `http://127.0.0.1:8767/` after the commands above. You can keep your older demo on port 8766 for historical comparison; it still has the three dressers. Keep separate indexes for the two galleries.
+Open `http://127.0.0.1:8768/` for the brand snapshot command above. The earlier shoe-only example uses port 8767; keep separate indexes for different galleries.
 
 ## Data, scope and research integrity
 
