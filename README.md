@@ -1,30 +1,32 @@
 # FashionAI
 
-**An exploratory research prototype for fashion product discovery and recommendation decisions.** Built by Aya Mamchouqi with AI-assisted code and documentation.
+**Evaluating reliable fashion recommendations and visual product discovery.** An exploratory research prototype by Aya Mamchouqi, built with AI-assisted code and documentation.
 
-FashionAI asks how product images, descriptions and historical purchases might help people find relevant items while helping retailers understand recommendation trade-offs. It currently has two separate experimental tracks: recommendation-policy comparisons on historical H&M transactions, and exact-product image retrieval on a small Amazon Berkeley Objects (ABO) catalogue. A policy interface and local shopper/search demos make the methods inspectable. These tracks are not yet one integrated recommender.
+FashionAI studies two questions: which products should a retailer recommend, and when can a photo search confidently identify a product in a catalogue? It compares recommendation policies on historical H&M transactions and evaluates image retrieval on a small Amazon Berkeley Objects (ABO) catalogue. Local demos make both tracks inspectable; they are not yet one integrated recommender.
 
 > **Status:** exploratory offline research and UX prototypes. This is not a deployed store, a published paper, or evidence of increased sales.
 
-## Research at a glance
-
-| Track | What is measured | Current evidence and limits |
-| --- | --- | --- |
-| Retail recommendation policies | Later-purchase overlap for fixed recommendation slots | In one development week, a repeat/new mixture reached 4.85% overall Recall@12 and 1.89% new-item Recall@12, versus 4.94% and 1.64% for recent repeats. Historical purchases do not establish what shoppers saw or whether sales improved. |
-| Visual product discovery | Whether an alternate catalogue view retrieves the same item | In a 200-item ABO gallery, padding improved Hit@1 from 72% to 78% on 50 alternate-view queries. Three gallery items were dressers and one query was a dresser. The corrected 197-shoe gallery later reached 79.6% Hit@1 on 49 already inspected shoe queries. These are distinct test conditions, not a controlled improvement or consumer-photo evidence. |
-
-The open research direction spans **business analytics** (retailer objectives and evaluation), **software engineering** (reproducible, inspectable prototypes) and **deep learning** (image and text representations). Next questions include category coverage, when a search should say “no match,” evaluation on realistic shopper photos, and testing whether retailer decisions improve. These are proposed directions, not completed findings or claims of novelty.
+**Start here:** [Run the fictional-data demo](#try-it-without-a-dataset) · [Try photo search and run tests](#run-the-checks-and-visual-demo) · [Explore the methods and limits](#what-has-been-built)
 
 ## Try it without a dataset
 
-Python 3.10+ and the standard library are enough. From this folder:
+With Python 3.10+ installed, run from this folder:
 
 ```bash
 python3 fashionai.py --demo
 open reports/demo/report.html
 ```
 
-The included [fictional baseline report](examples/fictional/report.html) previews the report layout. Its numbers come from invented transactions and are **not H&M research findings**. On systems without the macOS `open` command, open the HTML file in a browser manually.
+The [included fictional report](examples/fictional/report.html) also previews the output in your browser. Its invented transactions are a software demonstration, **not** H&M findings. On Windows or Linux, open `reports/demo/report.html` in a browser instead of using the macOS `open` command.
+
+## Results at a glance
+
+| Track | What is measured | Current evidence and limits |
+| --- | --- | --- |
+| Retail recommendation policies | Later-purchase overlap for fixed recommendation slots | In one development week, a repeat/new mixture reached **4.85% Recall@12**, versus **4.94%** for recent repeats; its new-item recall was 1.89% versus 1.64%. These exploratory offline results do not measure sales. |
+| Visual product discovery | Exact-product retrieval from alternate catalogue photos | The corrected 197-shoe ABO gallery reached **79.6% Hit@1 on 49 already inspected queries**. This is a small catalogue-view test, not an independent shopper-photo result or a verified no-match rate. |
+
+The open research direction spans **business analytics** (retailer objectives and evaluation), **software engineering** (reproducible, inspectable prototypes) and **deep learning** (image and text representations). Next questions include category coverage, when a search should say “no match,” realistic shopper photos, and whether retailer decisions improve. These are proposed directions, not completed findings or claims of novelty. Detailed conditions and limitations are documented below.
 
 ## Run the checks and visual demo
 
